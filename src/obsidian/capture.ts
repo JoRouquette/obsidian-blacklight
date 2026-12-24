@@ -1,0 +1,169 @@
+import { TFile, type App, type Plugin } from 'obsidian';
+
+import { CaptureEngine, OPEN_DEMAND } from '../capture/engine';
+import type { CapturePorts, NoteInfo } from '../capture/ports';
+import { parseCache, serializeCache, type NoteCache } from '../core/cache';
+import { PRIORITY } from '../core/queue';
+import { openContainer, settle, timeout } from './dom';
+import { dataviewApi, isDataviewReady } from './internals';
+import { runBlock, type RenderHost } from './runner';
+
+/** Wait after the last change of a note before reading it again. */
+const MODIFY_DELAY_MS = 2000;
+const SAVE_DELAY_MS = 3000;
+
+const info = (file: TFile): NoteInfo => ({ path: file.path, mtime: file.stat.mtime });
+
+/** Connects the capture engine to the vault and the workspace. */
+export class Capture {
+  engine!: CaptureEngine;
+  private lastEdit = 0;
+  private hiddenEpoch = 0;
+  private dirty = false;
+  private saveTimer = 0;
+  private modifyTimers = new Map<string, number>();
+  private listeners: ((path: string) => void)[] = [];
+  private stopped = false;
+
+  constructor(
+    private readonly app: App,
+    private readonly plugin: Plugin,
+  ) {}
+
+  onChange(listener: (path: string) => void): void {
+    this.listeners.push(listener);
+  }
+
+  async load(): Promise<void> {
+    this.engine = new CaptureEngine(this.ports(), await this.readCache(), (path) => this.changed(path));
+    this.app.workspace.onLayoutReady(() => this.start());
+  }
+
+  async unload(): Promise<void> {
+    this.stopped = true;
+    this.engine.stop();
+    window.clearTimeout(this.saveTimer);
+    this.modifyTimers.forEach((timer) => window.clearTimeout(timer));
+    await this.save();
+  }
+
+  private start(): void {
+    if (this.stopped) return;
+    const { vault, workspace, metadataCache } = this.app;
+
+    this.plugin.registerDomEvent(activeDocument, 'visibilitychange', () => {
+      if (activeDocument.visibilityState === 'visible') this.engine.pump();
+      else this.hiddenEpoch++;
+    });
+    this.plugin.registerEvent(workspace.on('editor-change', () => (this.lastEdit = Date.now())));
+    this.plugin.registerEvent(
+      workspace.on('file-open', (file) => {
+        if (file?.extension === 'md') this.engine.request(file.path, PRIORITY.open, OPEN_DEMAND);
+      }),
+    );
+    this.plugin.registerEvent(vault.on('create', (file) => this.fileChanged(file.path)));
+    this.plugin.registerEvent(vault.on('modify', (file) => this.fileChanged(file.path)));
+    this.plugin.registerEvent(vault.on('delete', (file) => this.engine.remove(file.path)));
+    this.plugin.registerEvent(vault.on('rename', (file, from) => this.engine.rename(from, file.path)));
+
+    if (isDataviewReady(this.app)) this.engine.sweep();
+    else {
+      // Dataview announces the end of its indexing on the metadata cache.
+      const events = metadataCache as unknown as { on(name: string, callback: () => void): ReturnType<typeof metadataCache.on> };
+      this.plugin.registerEvent(events.on('dataview:index-ready', () => this.engine.sweep()));
+    }
+  }
+
+  private fileChanged(path: string): void {
+    if (path.endsWith('.js')) {
+      this.engine.viewChanged(path);
+      return;
+    }
+    if (!path.endsWith('.md')) return;
+    window.clearTimeout(this.modifyTimers.get(path));
+    this.modifyTimers.set(
+      path,
+      window.setTimeout(() => {
+        this.modifyTimers.delete(path);
+        this.engine.request(path, PRIORITY.modified);
+      }, MODIFY_DELAY_MS),
+    );
+  }
+
+  private changed(path: string): void {
+    this.dirty = true;
+    window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => void this.save(), SAVE_DELAY_MS);
+    this.listeners.forEach((listener) => listener(path));
+  }
+
+  private get cachePath(): string {
+    return `${this.plugin.manifest.dir}/cache.json`;
+  }
+
+  private async readCache(): Promise<Map<string, NoteCache>> {
+    const { adapter } = this.app.vault;
+    try {
+      if (await adapter.exists(this.cachePath)) return parseCache(await adapter.read(this.cachePath));
+    } catch (error) {
+      console.error('Blacklight: cache unreadable', error);
+    }
+    return new Map();
+  }
+
+  private async save(): Promise<void> {
+    if (!this.dirty) return;
+    this.dirty = false;
+    try {
+      await this.app.vault.adapter.write(this.cachePath, serializeCache(this.engine.cache));
+    } catch (error) {
+      this.dirty = true;
+      console.error('Blacklight: cache not saved', error);
+    }
+  }
+
+  private ports(): CapturePorts {
+    const { app } = this;
+    const file = (path: string): TFile | undefined => {
+      const found = app.vault.getAbstractFileByPath(path);
+      return found instanceof TFile ? found : undefined;
+    };
+    const host: RenderHost = {
+      dataview: () => dataviewApi(app),
+      open: openContainer,
+      settle,
+      timeout,
+      isVisible: () => activeDocument.visibilityState === 'visible',
+      hiddenEpoch: () => this.hiddenEpoch,
+      resolve: (linkpath, source) => app.metadataCache.getFirstLinkpathDest(linkpath, source)?.path ?? null,
+    };
+    return {
+      notes: () => app.vault.getMarkdownFiles().map(info),
+      note: (path) => {
+        const found = file(path);
+        return found ? info(found) : undefined;
+      },
+      read: async (path) => {
+        const found = file(path);
+        return found ? app.vault.cachedRead(found) : '';
+      },
+      // `dv.view("x")` loads x.js or x/view.js.
+      readView: async (view) => {
+        for (const path of [`${view}/view.js`, `${view}.js`]) {
+          if (await app.vault.adapter.exists(path)) return app.vault.adapter.read(path);
+        }
+        return undefined;
+      },
+      run: (block, notePath) => runBlock(host, block, notePath),
+      now: () => Date.now(),
+      isVisible: () => activeDocument.visibilityState === 'visible',
+      lastEdit: () => this.lastEdit,
+      isExcluded: () => false,
+      later: (ms, task) => {
+        const timer = window.setTimeout(task, ms);
+        return () => window.clearTimeout(timer);
+      },
+      log: (message, error) => console.debug(`Blacklight: ${message}`, error),
+    };
+  }
+}

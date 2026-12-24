@@ -3,6 +3,8 @@ import type { Block } from './types';
 
 export interface CachedResult {
   key: string;
+  /** Identifies the block whatever the code of its view. */
+  block?: string;
   kind: BlockKind;
   resolved: string[];
   unresolved: string[];
@@ -13,6 +15,10 @@ export interface CachedResult {
 export interface NoteCache {
   mtime: number;
   blocks: Record<string, CachedResult>;
+  /** Literal paths of the views the blocks call. */
+  views?: string[];
+  /** A block calls a view whose path is only known when it runs. */
+  dynamicViews?: boolean;
 }
 
 const VERSION = 1;
@@ -26,6 +32,8 @@ function hash(text: string): string {
   }
   return value.toString(16);
 }
+
+export const blockId = (block: Pick<Block, 'language' | 'code'>): string => hash(JSON.stringify([block.language, block.code]));
 
 export interface KeyRequest {
   block: Pick<Block, 'language' | 'code'>;
@@ -42,18 +50,20 @@ export function cacheKey({ block, kind, notePath, viewCode = '' }: KeyRequest): 
 
 interface RunOutcome {
   key: string;
+  block?: string;
   kind: BlockKind;
   now: number;
 }
 
-export function withLinks({ key, kind, resolved, unresolved, now }: RunOutcome & { resolved: string[]; unresolved: string[] }): CachedResult {
-  return { key, kind, resolved, unresolved, computedAt: now };
+export function withLinks({ key, block, kind, resolved, unresolved, now }: RunOutcome & { resolved: string[]; unresolved: string[] }): CachedResult {
+  return { key, ...(block === undefined ? {} : { block }), kind, resolved, unresolved, computedAt: now };
 }
 
 /** A failed run keeps the links of the previous one. */
-export function withError({ key, kind, previous, message, now }: RunOutcome & { previous?: CachedResult; message: string }): CachedResult {
+export function withError({ key, block, kind, previous, message, now }: RunOutcome & { previous?: CachedResult; message: string }): CachedResult {
   return {
     key,
+    ...(block === undefined ? {} : { block }),
     kind,
     resolved: previous?.resolved ?? [],
     unresolved: previous?.unresolved ?? [],
@@ -95,7 +105,10 @@ export function parseCache(text: string): Map<string, NoteCache> {
   for (const [path, note] of Object.entries(data.notes)) {
     if (!isRecord(note) || typeof note.mtime !== 'number' || !isRecord(note.blocks)) continue;
     const blocks = Object.entries(note.blocks).filter((entry): entry is [string, CachedResult] => isResult(entry[1]));
-    notes.set(path, { mtime: note.mtime, blocks: Object.fromEntries(blocks) });
+    const entry: NoteCache = { mtime: note.mtime, blocks: Object.fromEntries(blocks) };
+    if (isTexts(note.views)) entry.views = note.views;
+    if (note.dynamicViews === true) entry.dynamicViews = true;
+    notes.set(path, entry);
   }
   return notes;
 }

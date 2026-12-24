@@ -1,7 +1,16 @@
 import { Plugin } from 'obsidian';
 
-export default class BlacklightPlugin extends Plugin {
-  onload(): void {}
+import { Capture } from './obsidian/capture';
 
-  onunload(): void {}
+export default class BlacklightPlugin extends Plugin {
+  capture?: Capture;
+
+  async onload(): Promise<void> {
+    this.capture = new Capture(this.app, this);
+    await this.capture.load();
+  }
+
+  onunload(): void {
+    void this.capture?.unload();
+  }
 }

@@ -4,4 +4,15 @@ export class Plugin {
     readonly app: unknown = {},
     readonly manifest: unknown = {},
   ) {}
+
+  registerEvent(): void {}
+
+  registerDomEvent(): void {}
 }
+
+export class Component {
+  load(): void {}
+  unload(): void {}
+}
+
+export class TFile {}
