@@ -20,12 +20,18 @@ export default defineConfig([
         {
           patterns: [
             {
+              group: ['../*'],
+              message: 'src/core must not import code outside itself.',
+            },
+            {
               group: ['obsidian', 'obsidian/*', 'obsidian-dataview', 'obsidian-dataview/*'],
               message: 'src/core must not depend on Obsidian or Dataview.',
             },
           ],
         },
       ],
+      // Dynamic imports would bypass the rule above.
+      'no-restricted-syntax': ['error', { selector: 'ImportExpression', message: 'No dynamic import in src/core.' }],
     },
   },
   {
