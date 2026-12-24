@@ -27,6 +27,13 @@ export class LinkLedger {
     }
   }
 
+  /** False once something that was added is not in the map any more. */
+  isIntact(map: LinkMap): boolean {
+    return [...this.additions].every(
+      ([source, { links, added }]) => map[source] === links && [...added.keys()].every((target) => links[target] !== undefined),
+    );
+  }
+
   /** Removes the additions that are still in place. */
   clear(map: LinkMap): void {
     for (const [source, { links, created, added }] of this.additions) {

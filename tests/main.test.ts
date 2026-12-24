@@ -11,6 +11,7 @@ describe('BlacklightPlugin', () => {
     const app = {
       vault: { adapter: { exists: async () => false, write } },
       workspace: { onLayoutReady: () => undefined },
+      metadataCache: { on: () => ({}), trigger: () => undefined, resolvedLinks: {}, unresolvedLinks: {} },
     };
     const Loadable = BlacklightPlugin as unknown as new (app: unknown, manifest: unknown) => BlacklightPlugin;
     const plugin = new Loadable(app, { dir: 'plugins/blacklight' });

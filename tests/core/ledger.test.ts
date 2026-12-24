@@ -48,6 +48,17 @@ describe('LinkLedger', () => {
     expect(map).toEqual({ 'A.md': { 'B.md': 2 } });
   });
 
+  it('knows when an addition disappeared', () => {
+    const map: LinkMap = {};
+    const ledger = new LinkLedger();
+    ledger.apply(map, { 'A.md': { 'B.md': 1 } });
+    expect(ledger.isIntact(map)).toBe(true);
+
+    map['A.md'] = {};
+
+    expect(ledger.isIntact(map)).toBe(false);
+  });
+
   it('replaces its previous additions on the next apply', () => {
     const map: LinkMap = {};
     const ledger = new LinkLedger();
