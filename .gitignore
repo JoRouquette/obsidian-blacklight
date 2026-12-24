@@ -1,0 +1,9 @@
+.vscode
+node_modules
+main.js
+*.map
+data.json
+*.log
+*.zip
+.DS_Store
+coverage/
