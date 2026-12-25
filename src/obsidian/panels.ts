@@ -2,12 +2,13 @@ import { TFile, type App, type Plugin } from 'obsidian';
 
 import { withCapturedLinks, type DecorationContext, type LinkMetadata } from '../capture/decorate';
 import type { Capture } from './capture';
-import { isDataviewReady } from './internals';
-import { patchMetadataLookups } from './patch';
+import { isDataviewReady, linkPanels, type LinkPanel } from './internals';
+import { decoratedApp, useAppDuring } from './patch';
 
-/** Shows the captured links in the Backlinks and Outgoing links panels. */
+/** Shows the captured links in the Backlinks and Outgoing links panels, and only there. */
 export class Panels {
-  private undo?: () => void;
+  private view?: App;
+  private adopted = new Map<object, { panel: LinkPanel; undo: () => void }>();
   private enabled = true;
 
   constructor(
@@ -18,6 +19,9 @@ export class Panels {
 
   load(): void {
     this.app.workspace.onLayoutReady(() => {
+      // A panel opened later has to be adopted too.
+      this.plugin.registerEvent(this.app.workspace.on('layout-change', () => this.adopt()));
+      this.plugin.registerEvent(this.app.workspace.on('file-open', () => this.adopt()));
       if (isDataviewReady(this.app)) this.install();
       else {
         // Waiting keeps the first indexing of Dataview free of captured links.
@@ -42,11 +46,20 @@ export class Panels {
 
   /** False when Obsidian no longer offers what the panels need: the graph still works. */
   get isInstalled(): boolean {
-    return this.undo !== undefined;
+    return this.view !== undefined;
+  }
+
+  /** Lets the open panels know that these notes have new links. */
+  refresh(paths: string[]): void {
+    for (const path of paths) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) continue;
+      for (const { panel } of this.adopted.values()) panel.notify(file);
+    }
   }
 
   private install(): void {
-    if (!this.enabled || this.undo) return;
+    if (!this.enabled || this.view) return;
     const context: DecorationContext = {
       cache: this.capture.engine.cache,
       resolvedLinks: this.app.metadataCache.resolvedLinks,
@@ -57,14 +70,34 @@ export class Panels {
         return file instanceof TFile ? file.stat.mtime : undefined;
       },
     };
-    this.undo = patchMetadataLookups(this.app.metadataCache, (path, metadata) =>
-      withCapturedLinks(path, metadata as LinkMetadata, context),
-    );
-    if (!this.undo) console.warn('Blacklight: panels unavailable, the metadata functions of Obsidian are missing');
+    this.view = decoratedApp(this.app, (path, metadata) => withCapturedLinks(path, metadata as LinkMetadata, context));
+    if (!this.view) console.warn('Blacklight: panels unavailable, the metadata functions of Obsidian are missing');
+    this.adopt();
+  }
+
+  private adopt(): void {
+    if (!this.view) return;
+    const open = linkPanels(this.app);
+    for (const [component, { undo }] of this.adopted) {
+      if (open.some((panel) => panel.component === component)) continue;
+      undo();
+      this.adopted.delete(component);
+    }
+    for (const panel of open) {
+      if (this.adopted.has(panel.component)) continue;
+      const undo = useAppDuring(panel.component, panel.method, this.view);
+      if (!undo) continue;
+      this.adopted.set(panel.component, { panel, undo });
+      panel.recompute();
+    }
   }
 
   private remove(): void {
-    this.undo?.();
-    this.undo = undefined;
+    this.view = undefined;
+    for (const { panel, undo } of this.adopted.values()) {
+      undo();
+      panel.recompute();
+    }
+    this.adopted.clear();
   }
 }

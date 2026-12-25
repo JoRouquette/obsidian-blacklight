@@ -7,10 +7,11 @@ import { runBlock, type RenderHost } from '../../src/obsidian/runner';
 const point = { line: 0, col: 0, offset: 0 };
 const block: Block = { language: 'dataview', code: 'LIST', start: point, end: point };
 
-function setup({ anchors = [] as string[], error = '' } = {}) {
+function setup({ anchors = [] as string[], error = '', childNodes = [{}] as unknown[] } = {}) {
   const close = vi.fn();
   const container = {
     textContent: error,
+    childNodes,
     querySelector: () => null,
     querySelectorAll: () => anchors.map((href) => ({ getAttribute: (name: string) => (name === 'data-href' ? href : null) })),
   } as unknown as HTMLElement;
@@ -34,6 +35,12 @@ describe('runBlock', () => {
 
     await expect(runBlock(host, block, 'a.md')).resolves.toEqual({ resolved: ['dir/Known.md'], unresolved: ['Missing'] });
     expect(close).toHaveBeenCalled();
+  });
+
+  it('says when nothing was rendered in time', async () => {
+    const { host } = setup({ childNodes: [] });
+
+    await expect(runBlock(host, block, 'a.md')).resolves.toEqual({ resolved: [], unresolved: [], empty: true });
   });
 
   it('uses the function that matches the language', async () => {

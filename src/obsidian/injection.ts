@@ -9,7 +9,9 @@ const APPLY_DELAY_MS = 300;
 export class Injection {
   private injector = new Injector();
   private timer = 0;
-  private listeners: (() => void)[] = [];
+  private listeners: ((paths: string[]) => void)[] = [];
+  /** Notes whose links changed since the last application. */
+  private touched = new Set<string>();
   private stopped = false;
 
   constructor(
@@ -18,15 +20,15 @@ export class Injection {
     private readonly capture: Capture,
   ) {}
 
-  /** Called whenever the inventories show something new. */
-  onApplied(listener: () => void): void {
+  /** Called once the inventories are up to date, with the notes whose links may have changed. */
+  onApplied(listener: (paths: string[]) => void): void {
     this.listeners.push(listener);
   }
 
   load(): void {
-    this.capture.onChange(() => this.schedule());
+    this.capture.onChange((path) => this.touch(path));
     // Obsidian rebuilds the links of a note when it changes, which drops the additions.
-    this.plugin.registerEvent(this.app.metadataCache.on('resolve', () => this.schedule()));
+    this.plugin.registerEvent(this.app.metadataCache.on('resolve', (file) => this.touch(file.path)));
     this.plugin.registerEvent(this.app.metadataCache.on('resolved', () => this.schedule()));
     this.app.workspace.onLayoutReady(() => this.schedule());
   }
@@ -44,17 +46,25 @@ export class Injection {
     this.timer = window.setTimeout(() => this.apply(), APPLY_DELAY_MS);
   }
 
+  private touch(path: string): void {
+    this.touched.add(path);
+    this.schedule();
+  }
+
   private apply(): void {
     const context: InventoryContext = {
       exists: (path) => this.app.vault.getAbstractFileByPath(path) !== null,
       resolve: (linkpath, source) => this.app.metadataCache.getFirstLinkpathDest(linkpath, source)?.path ?? null,
     };
     if (this.injector.apply(this.app.metadataCache, this.capture.engine.cache, context)) this.announce();
+    // Even with the same inventories, a panel may have read a note before its new capture.
+    const paths = [...this.touched];
+    this.touched.clear();
+    if (paths.length > 0) this.listeners.forEach((listener) => listener(paths));
   }
 
   /** Views such as the graph redraw when the metadata cache says it is resolved. */
   private announce(): void {
     this.app.metadataCache.trigger('resolved');
-    this.listeners.forEach((listener) => listener());
   }
 }

@@ -1,4 +1,4 @@
-import type { App } from 'obsidian';
+import type { App, TFile } from 'obsidian';
 
 import type { DataviewApi } from './runner';
 
@@ -24,4 +24,72 @@ export function dataviewApi(app: App): DataviewApi | undefined {
 
 export function isDataviewReady(app: App): boolean {
   return dataviewApi(app) !== undefined && dataviewPlugin(app)?.index?.initialized !== false;
+}
+
+/** A component that lists links: the Backlinks pane, the backlinks inside a note, the Outgoing links pane. */
+export interface LinkPanel {
+  component: object;
+  /** The function that reads the metadata to fill the list. */
+  method: 'recomputeBacklink' | 'recomputeLinks';
+  /** Tells the component that the links of a note changed. */
+  notify(file: TFile): void;
+  recompute(): void;
+}
+
+interface Backlinks {
+  backlinkFile: unknown;
+  update(): void;
+  onMetadataChanged(file: TFile): void;
+}
+
+interface OutgoingLinks {
+  outgoingFile: unknown;
+  update(): void;
+  onFileResolved(file: TFile): void;
+}
+
+const has = (value: object, ...methods: string[]): boolean =>
+  methods.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
+
+function backlinksPanel(component: Backlinks | null | undefined): LinkPanel[] {
+  if (!component || !has(component, 'recomputeBacklink', 'update', 'onMetadataChanged')) return [];
+  return [
+    {
+      component,
+      method: 'recomputeBacklink',
+      notify: (file) => component.onMetadataChanged(file),
+      recompute: () => {
+        component.backlinkFile = null;
+        component.update();
+      },
+    },
+  ];
+}
+
+function outgoingPanel(component: OutgoingLinks | undefined): LinkPanel[] {
+  if (!component || !has(component, 'recomputeLinks', 'update', 'onFileResolved')) return [];
+  return [
+    {
+      component,
+      method: 'recomputeLinks',
+      notify: (file) => component.onFileResolved(file),
+      recompute: () => {
+        component.outgoingFile = null;
+        component.update();
+      },
+    },
+  ];
+}
+
+/** The components of the open views that list links. A view not yet loaded has none. */
+export function linkPanels(app: App): LinkPanel[] {
+  const views = (type: string) =>
+    app.workspace
+      .getLeavesOfType(type)
+      .map((leaf) => leaf.view as unknown as { backlink?: Backlinks; backlinks?: Backlinks | null; outgoingLink?: OutgoingLinks });
+  return [
+    ...views('backlink').flatMap((view) => backlinksPanel(view.backlink)),
+    ...views('markdown').flatMap((view) => backlinksPanel(view.backlinks)),
+    ...views('outgoing-link').flatMap((view) => outgoingPanel(view.outgoingLink)),
+  ];
 }

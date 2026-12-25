@@ -39,7 +39,7 @@ describe('cached results', () => {
     expect(parseCache(serializeCache(notes))).toEqual(notes);
   });
 
-  it.each(['', 'not json', '{}', '{"version":0,"notes":{}}', '{"version":1,"notes":null}'])(
+  it.each(['', 'not json', '{}', '{"version":0,"notes":{}}', '{"version":2,"notes":null}'])(
     'starts empty on an unusable file: %j',
     (text) => {
       expect(parseCache(text).size).toBe(0);
@@ -48,10 +48,18 @@ describe('cached results', () => {
 
   it('drops the malformed entries only', () => {
     const text = JSON.stringify({
-      version: 1,
+      version: 2,
       notes: { 'A.md': { mtime: 1, blocks: { k: ok, bad: { resolved: 'no' } } }, 'B.md': { blocks: {} } },
     });
 
     expect([...parseCache(text)]).toEqual([['A.md', { mtime: 1, blocks: { k: ok } }]]);
+  });
+});
+
+describe('a cache without block positions', () => {
+  it('is computed again', () => {
+    const old = JSON.stringify({ version: 1, notes: { 'a.md': { mtime: 1, blocks: {} } } });
+
+    expect(parseCache(old).size).toBe(0);
   });
 });

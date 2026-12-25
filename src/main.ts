@@ -16,11 +16,13 @@ export default class BlacklightPlugin extends Plugin {
     this.injection.load();
     this.panels = new Panels(this.app, this, this.capture);
     this.panels.load();
+    this.injection.onApplied((paths) => this.panels?.refresh(paths));
   }
 
   onunload(): void {
-    this.panels?.unload();
+    // The inventories first: the panels are computed again from them.
     this.injection?.unload();
+    this.panels?.unload();
     void this.capture?.unload();
   }
 }

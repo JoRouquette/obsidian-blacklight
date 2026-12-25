@@ -8,6 +8,8 @@ export interface NoteInfo {
 export interface RenderedLinks {
   resolved: string[];
   unresolved: string[];
+  /** Nothing was rendered in time: the absence of links proves nothing. */
+  empty?: boolean;
 }
 
 /** The window could not render, so the result of the run means nothing. */

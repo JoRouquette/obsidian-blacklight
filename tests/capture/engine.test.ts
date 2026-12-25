@@ -69,6 +69,23 @@ describe('CaptureEngine', () => {
     expect(await snapshot(6)).toEqual(await snapshot(1));
   });
 
+  it('keeps the known links when a block renders nothing in time, once', async () => {
+    const { engine, links, run } = setup({ 'a.md': fence('LINK x.md') });
+    engine.sweep();
+    await engine.idle();
+    const empty = { resolved: [], unresolved: [], empty: true };
+
+    run.mockResolvedValueOnce(empty);
+    engine.sweep({ force: true });
+    await engine.idle();
+    expect(links('a.md')).toEqual(['x.md']);
+
+    run.mockResolvedValue(empty);
+    engine.sweep({ force: true });
+    await engine.idle();
+    expect(links('a.md')).toEqual([]);
+  });
+
   it('runs three notes at once by default, so that no link is lost', async () => {
     const files = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`n${i}.md`, fence(`LINK t${i}.md`)]));
     const { ports, run } = setup(files);

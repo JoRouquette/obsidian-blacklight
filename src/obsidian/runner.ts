@@ -65,6 +65,7 @@ export async function runBlock(host: RenderHost, block: Block, notePath: string)
     if (isHidden()) throw new HiddenWindowError();
     const error = renderedError(container);
     if (error !== undefined) throw new Error(error);
+    if (container.childNodes.length === 0) return { resolved: [], unresolved: [], empty: true };
     return collectLinks(container, notePath, host);
   } finally {
     limit.cancel();

@@ -205,8 +205,11 @@ export class CaptureEngine {
         const outcome = { key, block: id, kind, ...(last ? { previous: last } : {}) };
         try {
           if (viewPath !== undefined && viewCode === undefined) throw new Error(`view not found: ${viewPath}`);
-          const links = await this.ports.run(block, job.path);
-          result = withLinks({ key, block: id, kind, ...links, now: this.ports.now() });
+          let links = await this.ports.run(block, job.path);
+          // Known links are dropped only after a second pass that renders nothing either.
+          if (links.empty && last && last.resolved.length + last.unresolved.length > 0) links = await this.ports.run(block, job.path);
+          const { resolved, unresolved } = links;
+          result = withLinks({ key, block: id, kind, resolved, unresolved, now: this.ports.now() });
         } catch (error) {
           if (error instanceof HiddenWindowError) {
             interrupted = true;

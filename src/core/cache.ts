@@ -23,7 +23,8 @@ export interface NoteCache {
   dynamicViews?: boolean;
 }
 
-const VERSION = 1;
+/** 2: every result records where its block is, which the panels need. */
+const VERSION = 2;
 
 /** FNV-1a, enough to tell two versions of a block apart. */
 function hash(text: string): string {
