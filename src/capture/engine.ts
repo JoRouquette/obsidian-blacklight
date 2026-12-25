@@ -223,7 +223,7 @@ export class CaptureEngine {
     }
 
     // The job may have been made obsolete while it ran.
-    if (this.stopped || !this.ports.note(job.path)) return;
+    if (this.stopped || !this.ports.note(job.path) || this.ports.isExcluded(job.path)) return;
     if (interrupted) {
       this.queue.push(job);
       return;

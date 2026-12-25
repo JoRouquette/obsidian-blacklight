@@ -1,6 +1,7 @@
 import type { App, Plugin } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_SETTINGS, type Settings } from '../../src/core/settings';
 import { Capture } from '../../src/obsidian/capture';
 import { TFile } from '../stubs/obsidian';
 
@@ -9,7 +10,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function setup() {
+async function setup(settings: Settings = { ...DEFAULT_SETTINGS }) {
   vi.useFakeTimers();
   vi.stubGlobal('window', globalThis);
   vi.stubGlobal('activeDocument', { visibilityState: 'visible' });
@@ -26,7 +27,7 @@ async function setup() {
     metadataCache: { on },
   };
   const plugin = { manifest: { dir: 'p' }, registerEvent: () => undefined, registerDomEvent: () => undefined };
-  const capture = new Capture(app as unknown as App, plugin as unknown as Plugin);
+  const capture = new Capture(app as unknown as App, plugin as unknown as Plugin, () => settings);
   await capture.load();
   return { capture, note, write, cachedRead, handlers, dataview };
 }
@@ -43,6 +44,25 @@ describe('Capture', () => {
     dataview.index.initialized = true;
     handlers.get('dataview:index-ready')?.();
     await vi.advanceTimersByTimeAsync(10);
+    expect(cachedRead).toHaveBeenCalled();
+  });
+
+  it('reads no excluded note, and follows a change of the settings', async () => {
+    const settings = { ...DEFAULT_SETTINGS, excluded: ['a.md'] };
+    const { capture, note, cachedRead, handlers, dataview } = await setup(settings);
+    dataview.index.initialized = true;
+    handlers.get('dataview:index-ready')?.();
+
+    handlers.get('file-open')?.(note);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(cachedRead).not.toHaveBeenCalled();
+
+    settings.excluded = [];
+    settings.concurrency = 1;
+    capture.applySettings();
+    handlers.get('file-open')?.(note);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(capture.engine.concurrency).toBe(1);
     expect(cachedRead).toHaveBeenCalled();
   });
 
