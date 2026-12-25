@@ -3,6 +3,7 @@ import { TFile, type App, type Plugin } from 'obsidian';
 import { CaptureEngine, OPEN_DEMAND } from '../capture/engine';
 import type { CapturePorts, NoteInfo } from '../capture/ports';
 import { parseCache, serializeCache, type NoteCache } from '../core/cache';
+import { DEFAULT_SETTINGS, isExcluded, type Settings } from '../core/settings';
 import { PRIORITY } from '../core/queue';
 import { openContainer, settle, timeout } from './dom';
 import { dataviewApi, isDataviewReady } from './internals';
@@ -26,10 +27,13 @@ export class Capture {
   private modifyTimers = new Map<string, number>();
   private listeners: ((path: string) => void)[] = [];
   private stopped = false;
+  /** Exclusions the notes were last swept with. */
+  private sweptExclusions = '';
 
   constructor(
     private readonly app: App,
     private readonly plugin: Plugin,
+    private readonly settings: () => Readonly<Settings> = () => DEFAULT_SETTINGS,
   ) {}
 
   onChange(listener: (path: string) => void): void {
@@ -37,8 +41,23 @@ export class Capture {
   }
 
   async load(): Promise<void> {
-    this.engine = new CaptureEngine(this.ports(), await this.readCache(), (path) => this.changed(path));
+    const cache = await this.readCache();
+    this.sweptExclusions = JSON.stringify(this.settings().excluded);
+    this.engine = new CaptureEngine(this.ports(), cache, (path) => this.changed(path), this.settings().concurrency);
     this.app.workspace.onLayoutReady(() => this.start());
+  }
+
+  /** Takes a change of the settings into account. */
+  applySettings(): void {
+    const { concurrency, excluded } = this.settings();
+    this.engine.concurrency = concurrency;
+    const exclusions = JSON.stringify(excluded);
+    if (exclusions === this.sweptExclusions) {
+      this.engine.pump();
+      return;
+    }
+    this.sweptExclusions = exclusions;
+    this.engine.sweep();
   }
 
   async unload(): Promise<void> {
@@ -106,7 +125,14 @@ export class Capture {
     this.waitingSince ||= Date.now();
     const left = this.waitingSince + SAVE_MAX_WAIT_MS - Date.now();
     this.saveTimer = window.setTimeout(() => void this.save(), Math.max(0, Math.min(SAVE_DELAY_MS, left)));
+    if (this.settings().debug) this.describe(path);
     this.listeners.forEach((listener) => listener(path));
+  }
+
+  private describe(path: string): void {
+    const blocks = Object.values(this.engine.cache.get(path)?.blocks ?? {});
+    const count = (links: 'resolved' | 'unresolved'): number => blocks.reduce((total, block) => total + block[links].length, 0);
+    console.debug(`Blacklight: ${path}: ${count('resolved')} links, ${count('unresolved')} unresolved`);
   }
 
   private get cachePath(): string {
@@ -171,7 +197,7 @@ export class Capture {
       now: () => Date.now(),
       isVisible: () => activeDocument.visibilityState === 'visible',
       lastEdit: () => this.lastEdit,
-      isExcluded: () => false,
+      isExcluded: (path) => isExcluded(path, this.settings().excluded),
       later: (ms, task) => {
         const timer = window.setTimeout(task, ms);
         return () => window.clearTimeout(timer);

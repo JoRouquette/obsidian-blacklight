@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cacheKey, parseCache, serializeCache, withError, withLinks, type NoteCache } from '../../src/core/cache';
+import { cacheKey, cacheSummary, parseCache, serializeCache, withError, withLinks, type NoteCache } from '../../src/core/cache';
 
 const block = { language: 'dataviewjs' as const, code: 'await dv.view("v")' };
 const key = (over: Partial<Parameters<typeof cacheKey>[0]> = {}) =>
@@ -61,5 +61,18 @@ describe('a cache without block positions', () => {
     const old = JSON.stringify({ version: 1, notes: { 'a.md': { mtime: 1, blocks: {} } } });
 
     expect(parseCache(old).size).toBe(0);
+  });
+});
+
+describe('cacheSummary', () => {
+  it('counts notes and blocks, and lists the blocks in error', () => {
+    const ok = withLinks({ key: 'a', kind: 'plain', resolved: [], unresolved: [], now: 1 });
+    const failed = withError({ key: 'b', kind: 'plain', message: 'boom', now: 1 });
+    const notes = new Map<string, NoteCache>([
+      ['x.md', { mtime: 1, blocks: { a: ok, b: failed } }],
+      ['y.md', { mtime: 1, blocks: { a: ok } }],
+    ]);
+
+    expect(cacheSummary(notes)).toEqual({ notes: 2, blocks: 3, errors: [{ path: 'x.md', message: 'boom' }] });
   });
 });

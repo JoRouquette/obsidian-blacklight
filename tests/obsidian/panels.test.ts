@@ -86,6 +86,30 @@ describe('Panels', () => {
     expect(outgoing.onFileResolved.mock.calls).toEqual([[file]]);
   });
 
+  it('stays out of the panels while disabled, and comes back', () => {
+    const { panels, backlink } = setup();
+    panels.setEnabled(false);
+    panels.load();
+    expect(panels.state).toBe('off');
+    expect(backlink.seen).toHaveLength(0);
+
+    panels.setEnabled(true);
+
+    expect(panels.state).toBe('on');
+    expect(backlink.seen).toHaveLength(1);
+  });
+
+  it('says when the panels cannot be reached', () => {
+    const { panels, views } = setup();
+    views.backlink = [{ backlink: { app: {}, update: () => undefined, onMetadataChanged: () => undefined } }];
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    panels.load();
+
+    expect(panels.state).toBe('unavailable');
+    vi.restoreAllMocks();
+  });
+
   it('gives the panels back as it found them', () => {
     const { panels, app, backlink } = setup();
     panels.load();

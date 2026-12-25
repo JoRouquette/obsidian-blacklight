@@ -118,3 +118,15 @@ export function linkPanels(app: App): LinkPanel[] {
     ...views('outgoing-link').flatMap((view) => outgoingPanel(view.outgoingLink)),
   ];
 }
+
+/** True when an open view lists links through a component that no longer offers what we use. */
+export function hasUnknownPanel(app: App): boolean {
+  const leaves = (type: string) =>
+    app.workspace
+      .getLeavesOfType(type)
+      .map((leaf) => leaf.view as unknown as { backlink?: Backlinks; outgoingLink?: OutgoingLinks });
+  return (
+    leaves('backlink').some((view) => view.backlink !== undefined && backlinksPanel(view.backlink).length === 0) ||
+    leaves('outgoing-link').some((view) => view.outgoingLink !== undefined && outgoingPanel(view.outgoingLink).length === 0)
+  );
+}

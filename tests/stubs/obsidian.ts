@@ -8,7 +8,19 @@ export class Plugin {
   registerEvent(): void {}
 
   registerDomEvent(): void {}
+
+  async loadData(): Promise<unknown> {
+    return null;
+  }
+
+  async saveData(): Promise<void> {}
+
+  addCommand(): void {}
+
+  addSettingTab(): void {}
 }
+
+export class PluginSettingTab {}
 
 export class Component {
   load(): void {}

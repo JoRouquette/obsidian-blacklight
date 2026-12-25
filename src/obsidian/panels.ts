@@ -2,7 +2,7 @@ import { TFile, type App, type Plugin } from 'obsidian';
 
 import { withCapturedLinks, type DecorationContext, type LinkMetadata } from '../capture/decorate';
 import type { Capture } from './capture';
-import { isDataviewReady, linkPanels, type LinkPanel } from './internals';
+import { hasUnknownPanel, isDataviewReady, linkPanels, type LinkPanel } from './internals';
 import { decoratedApp, useAppDuring } from './patch';
 
 /** Shows the captured links in the Backlinks and Outgoing links panels, and only there. */
@@ -10,6 +10,7 @@ export class Panels {
   private view?: App;
   private adopted = new Map<object, { panel: LinkPanel; undo: () => void }>();
   private enabled = true;
+  private unreachable = false;
 
   constructor(
     private readonly app: App,
@@ -40,13 +41,16 @@ export class Panels {
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    if (enabled) this.install();
-    else this.remove();
+    if (!enabled) this.remove();
+    // Otherwise the end of the indexing of Dataview installs them.
+    else if (isDataviewReady(this.app)) this.install();
   }
 
-  /** False when Obsidian no longer offers what the panels need: the graph still works. */
-  get isInstalled(): boolean {
-    return this.view !== undefined;
+  /** `unavailable`: Obsidian no longer offers what the panels need; the graph still works. */
+  get state(): 'on' | 'off' | 'waiting' | 'unavailable' {
+    if (!this.enabled) return 'off';
+    if (this.unreachable) return 'unavailable';
+    return this.view ? 'on' : 'waiting';
   }
 
   /** Lets the open panels know that these notes have new links. */
@@ -71,12 +75,16 @@ export class Panels {
       },
     };
     this.view = decoratedApp(this.app, (path, metadata) => withCapturedLinks(path, metadata as LinkMetadata, context));
-    if (!this.view) console.warn('Blacklight: panels unavailable, the metadata functions of Obsidian are missing');
+    if (!this.view) {
+      this.unreachable = true;
+      console.warn('Blacklight: panels unavailable, the metadata functions of Obsidian are missing');
+    }
     this.adopt();
   }
 
   private adopt(): void {
     if (!this.view) return;
+    this.unreachable = hasUnknownPanel(this.app);
     const open = linkPanels(this.app);
     for (const [component, { undo }] of this.adopted) {
       if (open.some((panel) => panel.component === component)) continue;

@@ -205,6 +205,20 @@ describe('CaptureEngine', () => {
     expect([...cache.keys()]).toEqual([]);
   });
 
+  it('keeps nothing from a note excluded while it was running', async () => {
+    const { engine, run, state, cache } = setup({ 'private/a.md': fence('LINK x.md') });
+    run.mockImplementationOnce(async () => {
+      state.excluded = 'private/';
+      engine.sweep();
+      return { resolved: ['x.md'], unresolved: [] };
+    });
+
+    engine.sweep();
+    await engine.idle();
+
+    expect([...cache.keys()]).toEqual([]);
+  });
+
   it('follows a renamed note and a renamed target', async () => {
     const { engine, files, links } = setup({ 'a.md': fence('LINK t.md') });
     engine.sweep();

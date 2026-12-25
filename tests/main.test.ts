@@ -17,6 +17,8 @@ describe('BlacklightPlugin', () => {
     const plugin = new Loadable(app, { dir: 'plugins/blacklight' });
 
     const loading = plugin.onload();
+    // The settings are read: the cache is being read.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     plugin.onunload();
     answer(false);
     await loading;

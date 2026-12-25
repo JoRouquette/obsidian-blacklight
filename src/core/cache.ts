@@ -115,3 +115,20 @@ export function parseCache(text: string): Map<string, NoteCache> {
   }
   return notes;
 }
+
+export interface CacheSummary {
+  notes: number;
+  blocks: number;
+  errors: { path: string; message: string }[];
+}
+
+export function cacheSummary(notes: Map<string, NoteCache>): CacheSummary {
+  const summary: CacheSummary = { notes: notes.size, blocks: 0, errors: [] };
+  for (const [path, note] of notes) {
+    for (const block of Object.values(note.blocks)) {
+      summary.blocks++;
+      if (block.error !== undefined) summary.errors.push({ path, message: block.error });
+    }
+  }
+  return summary;
+}
