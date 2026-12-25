@@ -9,7 +9,7 @@ import type { DataviewApi } from './runner';
 
 interface DataviewPlugin {
   api?: DataviewApi;
-  index?: { initialized?: boolean };
+  index?: { initialized?: boolean; metadataCache?: object };
 }
 
 function dataviewPlugin(app: App): DataviewPlugin | undefined {
@@ -24,6 +24,31 @@ export function dataviewApi(app: App): DataviewApi | undefined {
 
 export function isDataviewReady(app: App): boolean {
   return dataviewApi(app) !== undefined && dataviewPlugin(app)?.index?.initialized !== false;
+}
+
+const shields = new WeakSet<object>();
+
+/**
+ * Gives the index of Dataview a metadata cache whose `resolvedLinks` comes from `nativeLinks`:
+ * `FROM [[x]]` and `outgoing([[x]])` read it, and would otherwise feed on the captured links.
+ * Returns how to undo it, or nothing when there is nothing to do.
+ */
+export function shieldDataview(app: App, nativeLinks: () => unknown): (() => void) | undefined {
+  const index = dataviewPlugin(app)?.index;
+  const real = index?.metadataCache;
+  if (!index || !real || shields.has(real) || !('resolvedLinks' in real)) return undefined;
+  const shield = new Proxy(real, {
+    get(target, property): unknown {
+      if (property === 'resolvedLinks') return nativeLinks();
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+    },
+  });
+  shields.add(shield);
+  index.metadataCache = shield;
+  return () => {
+    if (index.metadataCache === shield) index.metadataCache = real;
+  };
 }
 
 /** A component that lists links: the Backlinks pane, the backlinks inside a note, the Outgoing links pane. */

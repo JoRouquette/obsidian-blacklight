@@ -56,6 +56,11 @@ export class Injector {
     return changed;
   }
 
+  /** `resolvedLinks` as Obsidian alone would have it. */
+  nativeLinks(inventories: LinkInventories): LinkMap {
+    return this.resolved.without(inventories.resolvedLinks);
+  }
+
   remove(inventories: LinkInventories): void {
     this.resolved.clear(inventories.resolvedLinks);
     this.unresolved.clear(inventories.unresolvedLinks);

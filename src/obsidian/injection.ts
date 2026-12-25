@@ -2,13 +2,18 @@ import type { App, Plugin } from 'obsidian';
 
 import { Injector, type InventoryContext } from '../capture/injector';
 import type { Capture } from './capture';
+import { shieldDataview } from './internals';
 
 const APPLY_DELAY_MS = 300;
+/** Changes that never stop must not postpone the application for ever. */
+const APPLY_MAX_WAIT_MS = 2000;
 
 /** Puts the captured links in the inventories of Obsidian, and takes them out. */
 export class Injection {
   private injector = new Injector();
   private timer = 0;
+  private waitingSince = 0;
+  private unshield: (() => void)[] = [];
   private listeners: ((paths: string[]) => void)[] = [];
   /** Notes whose links changed since the last application. */
   private touched = new Set<string>();
@@ -40,13 +45,16 @@ export class Injection {
     this.stopped = true;
     window.clearTimeout(this.timer);
     this.injector.remove(this.app.metadataCache);
+    this.unshield.splice(0).forEach((undo) => undo());
     this.announce();
   }
 
   schedule(): void {
     if (this.stopped) return;
     window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.apply(), APPLY_DELAY_MS);
+    this.waitingSince ||= Date.now();
+    const left = this.waitingSince + APPLY_MAX_WAIT_MS - Date.now();
+    this.timer = window.setTimeout(() => this.apply(), Math.max(0, Math.min(APPLY_DELAY_MS, left)));
   }
 
   private touch(path: string): void {
@@ -55,6 +63,10 @@ export class Injection {
   }
 
   private apply(): void {
+    this.waitingSince = 0;
+    // Before the first addition, and again if Dataview was reloaded.
+    const undo = shieldDataview(this.app, () => this.injector.nativeLinks(this.app.metadataCache));
+    if (undo) this.unshield.push(undo);
     const context: InventoryContext = {
       exists: (path) => this.app.vault.getAbstractFileByPath(path) !== null,
       resolve: (linkpath, source) => this.app.metadataCache.getFirstLinkpathDest(linkpath, source)?.path ?? null,

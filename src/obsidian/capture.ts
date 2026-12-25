@@ -11,6 +11,7 @@ import { runBlock, type RenderHost } from './runner';
 /** Wait after the last change of a note before reading it again. */
 const MODIFY_DELAY_MS = 2000;
 const SAVE_DELAY_MS = 3000;
+const SAVE_MAX_WAIT_MS = 15_000;
 
 const info = (file: TFile): NoteInfo => ({ path: file.path, mtime: file.stat.mtime });
 
@@ -21,6 +22,7 @@ export class Capture {
   private hiddenEpoch = 0;
   private dirty = false;
   private saveTimer = 0;
+  private waitingSince = 0;
   private modifyTimers = new Map<string, number>();
   private listeners: ((path: string) => void)[] = [];
   private stopped = false;
@@ -41,7 +43,8 @@ export class Capture {
 
   async unload(): Promise<void> {
     this.stopped = true;
-    this.engine.stop();
+    // Unset while the cache is still being read.
+    (this.engine as CaptureEngine | undefined)?.stop();
     window.clearTimeout(this.saveTimer);
     this.modifyTimers.forEach((timer) => window.clearTimeout(timer));
     await this.save();
@@ -68,9 +71,16 @@ export class Capture {
 
     if (isDataviewReady(this.app)) this.engine.sweep();
     else {
+      // A block run on a partial index would return a partial list: requests wait.
+      this.engine.pause();
       // Dataview announces the end of its indexing on the metadata cache.
       const events = metadataCache as unknown as { on(name: string, callback: () => void): ReturnType<typeof metadataCache.on> };
-      this.plugin.registerEvent(events.on('dataview:index-ready', () => this.engine.sweep()));
+      this.plugin.registerEvent(
+        events.on('dataview:index-ready', () => {
+          this.engine.resume();
+          this.engine.sweep();
+        }),
+      );
     }
   }
 
@@ -93,7 +103,9 @@ export class Capture {
   private changed(path: string): void {
     this.dirty = true;
     window.clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => void this.save(), SAVE_DELAY_MS);
+    this.waitingSince ||= Date.now();
+    const left = this.waitingSince + SAVE_MAX_WAIT_MS - Date.now();
+    this.saveTimer = window.setTimeout(() => void this.save(), Math.max(0, Math.min(SAVE_DELAY_MS, left)));
     this.listeners.forEach((listener) => listener(path));
   }
 
@@ -112,6 +124,7 @@ export class Capture {
   }
 
   private async save(): Promise<void> {
+    this.waitingSince = 0;
     if (!this.dirty) return;
     this.dirty = false;
     try {

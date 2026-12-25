@@ -39,6 +39,8 @@ function collectLinks(container: HTMLElement, notePath: string, host: RenderHost
 /** Dataview does not throw: it writes the error in what it renders. */
 function renderedError(container: HTMLElement): string | undefined {
   const node = container.querySelector('.dataview-error');
+  // The box holds the "no results" messages: an empty result is a result.
+  if (!node && container.querySelector('.dataview-error-box')) return undefined;
   const text = (node ?? container).textContent?.trim() ?? '';
   if (!node && !/^(Dataview|Evaluation Error)/i.test(text)) return undefined;
   return text.replace(/\s+/g, ' ').slice(0, 160);

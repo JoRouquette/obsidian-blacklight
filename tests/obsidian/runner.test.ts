@@ -43,6 +43,15 @@ describe('runBlock', () => {
     await expect(runBlock(host, block, 'a.md')).resolves.toEqual({ resolved: [], unresolved: [], empty: true });
   });
 
+  // Dataview writes "Dataview: No results to show for list query." when a query matches nothing.
+  it('takes an empty result for a result, not for an error', async () => {
+    const { host } = setup({ error: 'Dataview: No results to show for list query.' });
+    const container = host.open().container;
+    container.querySelector = ((selector: string) => (selector === '.dataview-error-box' ? {} : null));
+
+    await expect(runBlock(host, block, 'a.md')).resolves.toEqual({ resolved: [], unresolved: [] });
+  });
+
   it('uses the function that matches the language', async () => {
     const { host, api } = setup();
 

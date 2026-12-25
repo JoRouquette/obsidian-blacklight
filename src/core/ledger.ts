@@ -34,6 +34,21 @@ export class LinkLedger {
     );
   }
 
+  /** The map as it would be without the additions. The map itself is not changed. */
+  without(map: LinkMap): LinkMap {
+    const copy: LinkMap = { ...map };
+    for (const [source, { links, created, added }] of this.additions) {
+      if (map[source] !== links) continue;
+      const native = { ...links };
+      for (const [target, count] of added) {
+        if (native[target] === count) delete native[target];
+      }
+      if (created && Object.keys(native).length === 0) delete copy[source];
+      else copy[source] = native;
+    }
+    return copy;
+  }
+
   /** Removes the additions that are still in place. */
   clear(map: LinkMap): void {
     for (const [source, { links, created, added }] of this.additions) {
