@@ -4,9 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Capture } from '../../src/obsidian/capture';
 import { Panels } from '../../src/obsidian/panels';
 
+const dataview = vi.hoisted(() => ({ ready: true }));
+
 vi.mock('../../src/obsidian/internals', async (original) => ({
   ...(await original<typeof import('../../src/obsidian/internals')>()),
-  isDataviewReady: () => true,
+  isDataviewReady: () => dataview.ready,
 }));
 
 function setup() {
@@ -33,7 +35,16 @@ function setup() {
   };
   const views: Record<string, object[]> = { backlink: [{ backlink }], 'outgoing-link': [], markdown: [{}] };
   const app = {
-    metadataCache: { getFileCache: () => null, getCache: () => null, resolvedLinks: {}, unresolvedLinks: {} },
+    metadataCache: {
+      getFileCache: () => null,
+      getCache: () => null,
+      resolvedLinks: {},
+      unresolvedLinks: {},
+      on: (name: string, callback: () => void) => {
+        events[name] = callback;
+        return {};
+      },
+    },
     vault: { getAbstractFileByPath: (path: string) => (path === 'a.md' ? file : null) },
     workspace: {
       onLayoutReady: (ready: () => void) => ready(),
@@ -97,6 +108,20 @@ describe('Panels', () => {
 
     expect(panels.state).toBe('on');
     expect(backlink.seen).toHaveLength(1);
+  });
+
+  it('comes back once Dataview has been reloaded', () => {
+    const { panels, events } = setup();
+    panels.load();
+    panels.setEnabled(false);
+    dataview.ready = false;
+    panels.setEnabled(true);
+    expect(panels.state).toBe('waiting');
+
+    dataview.ready = true;
+    events['dataview:index-ready']?.();
+
+    expect(panels.state).toBe('on');
   });
 
   it('says when the panels cannot be reached', () => {

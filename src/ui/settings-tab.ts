@@ -8,6 +8,9 @@ import type BlacklightPlugin from '../main';
 /** How many blocks in error the tab lists. */
 const SHOWN_ERRORS = 10;
 
+/** How often the status rows are read again while they are shown. */
+const STATUS_REFRESH_MS = 1000;
+
 const PANEL_STATES = {
   on: 'Links are shown in the Backlinks and Outgoing links panels.',
   off: 'The panels are left as Obsidian draws them.',
@@ -31,6 +34,23 @@ export function registerCommands(plugin: BlacklightPlugin): void {
     name: 'Recompute every note',
     callback: () => plugin.capture?.engine.sweep({ force: true }),
   });
+}
+
+/** Keeps the text of a row, one line each, up to date for as long as the row is shown. */
+function live(setting: Setting, read: () => string[]): () => void {
+  let shown: string | undefined;
+  const draw = () => {
+    const lines = read();
+    // Writing the same text again would drop what is selected.
+    if (lines.join('\n') === shown) return;
+    shown = lines.join('\n');
+    const [summary = '', ...details] = lines;
+    setting.setDesc(summary);
+    for (const detail of details) setting.descEl.createDiv({ text: detail });
+  };
+  draw();
+  const timer = window.setInterval(draw, STATUS_REFRESH_MS);
+  return () => window.clearInterval(timer);
 }
 
 export class BlacklightSettingTab extends PluginSettingTab {
@@ -68,13 +88,13 @@ export class BlacklightSettingTab extends PluginSettingTab {
         type: 'group',
         heading: 'Status',
         items: [
-          { name: 'Captured', searchable: false, render: (setting) => void setting.setDesc(this.captured()) },
+          { name: 'Captured', searchable: false, render: (setting) => live(setting, () => [this.captured()]) },
           {
             name: 'Panels',
             searchable: false,
-            render: (setting) => void setting.setDesc(PANEL_STATES[this.blacklight.panels?.state ?? 'off']),
+            render: (setting) => live(setting, () => [PANEL_STATES[this.blacklight.panels?.state ?? 'off']]),
           },
-          { name: 'Blocks in error', searchable: false, render: (setting) => this.renderErrors(setting) },
+          { name: 'Blocks in error', searchable: false, render: (setting) => live(setting, () => this.errorLines()) },
         ],
       },
     ];
@@ -101,7 +121,10 @@ export class BlacklightSettingTab extends PluginSettingTab {
       area.setValue(this.blacklight.settings.excluded.join('\n'));
       // On leaving the field: a path being typed would exclude a parent folder.
       this.saveExclusions = () => void this.blacklight.updateSettings({ excluded: parseExclusions(area.getValue()) });
-      area.inputEl.addEventListener('blur', () => this.saveExclusions?.());
+      area.inputEl.addEventListener('blur', () => {
+        // When only the window loses focus, the field stays active and the path may be half typed.
+        if (area.inputEl.ownerDocument.activeElement !== area.inputEl) this.saveExclusions?.();
+      });
     });
   }
 
@@ -114,9 +137,9 @@ export class BlacklightSettingTab extends PluginSettingTab {
     return `${notes} notes, ${blocks} blocks.`;
   }
 
-  private renderErrors(setting: Setting): void {
+  private errorLines(): string[] {
     const { errors } = this.summary();
-    setting.setDesc(errors.length === 0 ? 'None.' : `${errors.length} in error.`);
-    for (const { path, message } of errors.slice(0, SHOWN_ERRORS)) setting.descEl.createDiv({ text: `${path}: ${message}` });
+    const listed = errors.slice(0, SHOWN_ERRORS).map(({ path, message }) => `${path}: ${message}`);
+    return [errors.length === 0 ? 'None.' : `${errors.length} in error.`, ...listed];
   }
 }

@@ -28,6 +28,23 @@ describe('BlacklightPlugin', () => {
     vi.unstubAllGlobals();
   });
 
+  it('applies a change of settings, then keeps it', async () => {
+    const Loadable = BlacklightPlugin as unknown as new (app: unknown, manifest: unknown) => BlacklightPlugin;
+    const plugin = new Loadable({}, {});
+    const setEnabled = vi.fn();
+    const applySettings = vi.fn();
+    plugin.panels = { setEnabled } as unknown as BlacklightPlugin['panels'];
+    plugin.capture = { applySettings } as unknown as BlacklightPlugin['capture'];
+    const saveData = vi.spyOn(plugin, 'saveData');
+
+    await plugin.updateSettings({ panels: false, concurrency: 9, excluded: ['Daily'] });
+
+    expect(plugin.settings).toMatchObject({ panels: false, concurrency: 3, excluded: ['Daily'] });
+    expect(setEnabled).toHaveBeenCalledWith(false);
+    expect(applySettings).toHaveBeenCalled();
+    expect(saveData).toHaveBeenCalledWith(plugin.settings);
+  });
+
   it('loads and unloads without writing anything', async () => {
     vi.stubGlobal('window', globalThis);
     vi.stubGlobal('activeDocument', {});

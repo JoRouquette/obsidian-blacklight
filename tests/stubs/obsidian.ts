@@ -20,7 +20,9 @@ export class Plugin {
   addSettingTab(): void {}
 }
 
-export class PluginSettingTab {}
+export class PluginSettingTab {
+  hide(): void {}
+}
 
 export class Component {
   load(): void {}

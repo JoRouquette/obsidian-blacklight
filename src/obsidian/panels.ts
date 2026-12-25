@@ -23,14 +23,12 @@ export class Panels {
       // A panel opened later has to be adopted too.
       this.plugin.registerEvent(this.app.workspace.on('layout-change', () => this.adopt()));
       this.plugin.registerEvent(this.app.workspace.on('file-open', () => this.adopt()));
+      // Dataview says it again after a reload. Waiting for it keeps its first indexing free of captured links.
+      const events = this.app.metadataCache as unknown as {
+        on(name: string, callback: () => void): ReturnType<App['metadataCache']['on']>;
+      };
+      this.plugin.registerEvent(events.on('dataview:index-ready', () => this.install()));
       if (isDataviewReady(this.app)) this.install();
-      else {
-        // Waiting keeps the first indexing of Dataview free of captured links.
-        const events = this.app.metadataCache as unknown as {
-          on(name: string, callback: () => void): ReturnType<App['metadataCache']['on']>;
-        };
-        this.plugin.registerEvent(events.on('dataview:index-ready', () => this.install()));
-      }
     });
   }
 
