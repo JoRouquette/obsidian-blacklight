@@ -26,7 +26,7 @@ export class CaptureEngine {
     private readonly ports: CapturePorts,
     readonly cache: Map<string, NoteCache>,
     private readonly onChange: (path: string) => void,
-    public concurrency = 6,
+    public concurrency = 3,
   ) {}
 
   request(path: string, priority: Priority, demand: Demand = {}): void {
@@ -216,7 +216,7 @@ export class CaptureEngine {
           }
         }
       }
-      if (result) next.blocks[key] = result;
+      if (result) next.blocks[key] = { ...result, span: { start: block.start, end: block.end } };
     }
 
     // The job may have been made obsolete while it ran.

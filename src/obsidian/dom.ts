@@ -3,8 +3,8 @@ import { Component } from 'obsidian';
 import type { RenderHost } from './runner';
 
 /** Quiet time after which a rendering is considered complete, and the longest wait for it. */
-const QUIET_MS = 80;
-const SETTLE_MAX_MS = 1500;
+export const QUIET_MS = 250;
+export const SETTLE_MAX_MS = 1500;
 
 export function openContainer(): ReturnType<RenderHost['open']> {
   const component = new Component();
@@ -21,8 +21,10 @@ export function settle(container: HTMLElement): Promise<void> {
       window.clearTimeout(quiet);
       resolve();
     };
+    // A view called without `await` leaves the container empty for a while: that is not quiet.
     const arm = (): void => {
       window.clearTimeout(quiet);
+      if (container.childNodes.length === 0) return;
       quiet = window.setTimeout(done, QUIET_MS);
     };
     const observer = new MutationObserver(arm);

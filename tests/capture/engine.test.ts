@@ -40,7 +40,7 @@ function setup(files: Record<string, string>, concurrency = 2) {
   const cache = new Map<string, NoteCache>();
   const engine = new CaptureEngine(ports, cache, (path) => changes.push(path), concurrency);
   const links = (path: string) => Object.values(cache.get(path)?.blocks ?? {}).flatMap((block) => block.resolved);
-  return { engine, run, cache, files, state, timers, runs, changes, links };
+  return { engine, run, ports, cache, files, state, timers, runs, changes, links };
 }
 
 describe('CaptureEngine', () => {
@@ -67,6 +67,26 @@ describe('CaptureEngine', () => {
     };
 
     expect(await snapshot(6)).toEqual(await snapshot(1));
+  });
+
+  it('runs three notes at once by default, so that no link is lost', async () => {
+    const files = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`n${i}.md`, fence(`LINK t${i}.md`)]));
+    const { ports, run } = setup(files);
+    run.mockImplementation(() => new Promise(() => undefined));
+
+    new CaptureEngine(ports, new Map(), () => undefined).sweep();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it('records where each block is', async () => {
+    const { engine, cache } = setup({ 'a.md': `text\n${fence('LINK x.md')}` });
+
+    engine.sweep();
+    await engine.idle();
+
+    expect(Object.values(cache.get('a.md')?.blocks ?? {})[0]?.span?.start.line).toBe(1);
   });
 
   it('does not run a fresh block again', async () => {

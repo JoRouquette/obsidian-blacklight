@@ -1,5 +1,5 @@
 import type { BlockKind } from './classify';
-import type { Block } from './types';
+import type { Block, Span } from './types';
 
 export interface CachedResult {
   key: string;
@@ -10,6 +10,8 @@ export interface CachedResult {
   unresolved: string[];
   computedAt: number;
   error?: string;
+  /** Where the block is in the note. */
+  span?: Span;
 }
 
 export interface NoteCache {
