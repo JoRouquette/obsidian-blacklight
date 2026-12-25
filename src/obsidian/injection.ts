@@ -30,7 +30,10 @@ export class Injection {
     // Obsidian rebuilds the links of a note when it changes, which drops the additions.
     this.plugin.registerEvent(this.app.metadataCache.on('resolve', (file) => this.touch(file.path)));
     this.plugin.registerEvent(this.app.metadataCache.on('resolved', () => this.schedule()));
-    this.app.workspace.onLayoutReady(() => this.schedule());
+    this.app.workspace.onLayoutReady(() => {
+      for (const path of this.capture.engine.cache.keys()) this.touched.add(path);
+      this.schedule();
+    });
   }
 
   unload(): void {
