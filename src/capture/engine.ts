@@ -104,7 +104,8 @@ export class CaptureEngine {
   }
 
   pump(): void {
-    while (!this.paused && this.active < this.concurrency) {
+    // A block run on a partial index returns a partial list, and Dataview does not say so.
+    while (!this.paused && this.ports.session() !== undefined && this.active < this.concurrency) {
       const job = this.queue.take({
         now: this.ports.now(),
         lastEdit: this.ports.lastEdit(),
@@ -169,6 +170,7 @@ export class CaptureEngine {
       this.forget(job.path);
       return;
     }
+    const session = this.ports.session();
     const blocks = extractBlocks(await this.ports.read(job.path));
     if (blocks.length === 0) {
       this.forget(job.path);
@@ -181,6 +183,7 @@ export class CaptureEngine {
     let interrupted = false;
 
     for (const block of blocks) {
+      if (this.ports.session() !== session) break;
       const viewPath = block.view?.kind === 'literal' ? block.view.path : undefined;
       if (viewPath !== undefined) views.add(viewPath);
       if (block.view?.kind === 'dynamic') next.dynamicViews = true;
@@ -224,7 +227,8 @@ export class CaptureEngine {
 
     // The job may have been made obsolete while it ran.
     if (this.stopped || !this.ports.note(job.path) || this.ports.isExcluded(job.path)) return;
-    if (interrupted) {
+    // Nothing made while Dataview was reloaded or disabled can be trusted.
+    if (interrupted || this.ports.session() !== session) {
       this.queue.push(job);
       return;
     }

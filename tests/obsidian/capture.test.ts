@@ -77,4 +77,18 @@ describe('Capture', () => {
 
     expect(write).toHaveBeenCalled();
   });
+
+  it('captures every note again after a reload of Dataview, not at each announcement', async () => {
+    const { capture, handlers, dataview } = await setup();
+    const sweep = vi.spyOn(capture.engine, 'sweep');
+    dataview.index.initialized = true;
+    handlers.get('dataview:index-ready')?.();
+    handlers.get('dataview:index-ready')?.();
+    expect(sweep.mock.calls).toEqual([[{}], [{}]]);
+
+    dataview.index = { initialized: true };
+    handlers.get('dataview:index-ready')?.();
+
+    expect(sweep).toHaveBeenLastCalledWith({ force: true });
+  });
 });
