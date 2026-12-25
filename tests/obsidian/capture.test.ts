@@ -1,0 +1,60 @@
+import type { App, Plugin } from 'obsidian';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { Capture } from '../../src/obsidian/capture';
+import { TFile } from '../stubs/obsidian';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function setup() {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('activeDocument', { visibilityState: 'visible' });
+  const note = Object.assign(new TFile(), { path: 'a.md', extension: 'md', stat: { mtime: 1 } });
+  const write = vi.fn(async () => undefined);
+  const cachedRead = vi.fn(async () => '');
+  const handlers = new Map<string, (arg?: unknown) => void>();
+  const on = (name: string, handler: (arg?: unknown) => void) => void handlers.set(name, handler);
+  const dataview = { api: { execute: vi.fn(), executeJs: vi.fn() }, index: { initialized: false } };
+  const app = {
+    plugins: { plugins: { dataview } },
+    vault: { adapter: { exists: async () => false, write }, getMarkdownFiles: () => [], getAbstractFileByPath: () => note, cachedRead, on },
+    workspace: { onLayoutReady: (ready: () => void) => ready(), on },
+    metadataCache: { on },
+  };
+  const plugin = { manifest: { dir: 'p' }, registerEvent: () => undefined, registerDomEvent: () => undefined };
+  const capture = new Capture(app as unknown as App, plugin as unknown as Plugin);
+  await capture.load();
+  return { capture, note, write, cachedRead, handlers, dataview };
+}
+
+describe('Capture', () => {
+  // A block run on a partial index would replace the known links with a partial list.
+  it('reads no note before Dataview has indexed the vault', async () => {
+    const { note, cachedRead, handlers, dataview } = await setup();
+
+    handlers.get('file-open')?.(note);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(cachedRead).not.toHaveBeenCalled();
+
+    dataview.index.initialized = true;
+    handlers.get('dataview:index-ready')?.();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(cachedRead).toHaveBeenCalled();
+  });
+
+  it('saves the cache even when changes never stop', async () => {
+    const { capture, write } = await setup();
+    const changed = (capture as unknown as { changed(path: string): void }).changed.bind(capture);
+
+    for (let i = 0; i < 30; i++) {
+      changed('a.md');
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    expect(write).toHaveBeenCalled();
+  });
+});

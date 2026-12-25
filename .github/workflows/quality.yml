@@ -1,8 +1,8 @@
 name: Quality
 
 on:
+  # Every pull request, stacked ones included.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
