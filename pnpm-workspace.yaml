@@ -1,0 +1,3 @@
+# Only the packages listed here may run an install script.
+allowBuilds:
+  esbuild: true
