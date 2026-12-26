@@ -38,9 +38,12 @@ jobs:
     needs: verify
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Holds RELEASE_TOKEN, and only runs started from main can read it.
+    environment: release
+    # The release commit, the tag and the GitHub release are written with RELEASE_TOKEN:
+    # main is protected, and the token of the workflow cannot push to it.
     permissions:
-      # The release commit, the tag and the GitHub release.
-      contents: write
+      contents: read
     outputs:
       released: ${{ steps.collect.outputs.released }}
     steps:
@@ -70,8 +73,13 @@ jobs:
       - name: semantic-release
         if: steps.gate.outputs.open == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm exec semantic-release
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$GITHUB_TOKEN" ]; then
+            echo "::error::The RELEASE_TOKEN secret of the release environment is missing."
+            exit 1
+          fi
+          pnpm exec semantic-release
       # main.js only exists when semantic-release built a version.
       - name: Collect the published files
         id: collect
