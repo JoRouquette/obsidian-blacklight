@@ -14,7 +14,11 @@ Published versions are listed on the [releases page](https://github.com/JoRouque
 
 ## Install
 
-Build the plugin (`pnpm install`, then `pnpm build`), copy `main.js` and `manifest.json` into `<vault>/.obsidian/plugins/blacklight/`, then enable Blacklight in the community plugins.
+Read [Before you enable it](#before-you-enable-it) first.
+
+Once Blacklight is listed in the community plugins: in Obsidian, open **Settings → Community plugins → Browse**, search for **Blacklight**, then install and enable it.
+
+By hand: download `main.js` and `manifest.json` from the [latest release](https://github.com/JoRouquette/obsidian-blacklight/releases/latest), copy them into `<vault>/.obsidian/plugins/blacklight/`, then enable Blacklight in the community plugins.
 
 ## Before you enable it
 
