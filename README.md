@@ -66,6 +66,8 @@ The `Release` workflow publishes with semantic-release:
 - The first version, 1.0.0, is started by hand: run the workflow on `main`. Until then, a push publishes nothing. Start it when no other `Release` run is in progress and push nothing until it ends; otherwise it may publish nothing, and you start it again.
 - After that, every push to `main` publishes a version when its commits call for one: `feat` gives a minor version; `fix`, `hotfix`, `perf`, `refactor` and `docs(readme)` a patch; a breaking change a major one; a `git revert` of a published commit a patch. The other commits publish nothing.
 
+Publishing needs the `RELEASE_TOKEN` secret of the `release` environment: a fine-grained personal access token of an administrator, limited to this repository, with **Contents: read and write**. It expires: renew it when the workflow fails to authenticate.
+
 If the GitHub release fails after the tag is pushed, running the workflow again publishes nothing: create the release by hand from that tag, or delete the tag and run it again.
 
 ## License
