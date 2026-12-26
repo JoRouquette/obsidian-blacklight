@@ -1,0 +1,92 @@
+name: Release
+
+# Run by hand, on main only: a merge publishes nothing.
+# semantic-release computes the version from the conventional commits.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # The checks run third-party code: they get a job that cannot write.
+  verify:
+    name: Lint, check and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22.x
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm run lint
+      - run: pnpm run check
+      - run: pnpm run test
+
+  release:
+    name: Publish the version
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      # The release commit, the tag and the GitHub release.
+      contents: write
+    outputs:
+      released: ${{ steps.collect.outputs.released }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22.x
+      # No install scripts: this job can write to the repository.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm exec semantic-release
+      # main.js only exists when semantic-release built a version.
+      - name: Collect the published files
+        id: collect
+        run: |
+          if [ -f main.js ]; then
+            mkdir release-assets
+            cp main.js manifest.json release-assets/
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.collect.outputs.released == 'true'
+        with:
+          name: release-assets
+          path: release-assets
+          if-no-files-found: error
+          retention-days: 1
+
+  attest:
+    name: Provenance attestation
+    needs: release
+    # GitHub only offers attestations to public repositories on this plan.
+    if: needs.release.outputs.released == 'true' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release-assets
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: release-assets/*
