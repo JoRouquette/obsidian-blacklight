@@ -6,7 +6,7 @@ import { parseCache, serializeCache, type NoteCache } from '../core/cache';
 import { DEFAULT_SETTINGS, isExcluded, type Settings } from '../core/settings';
 import { PRIORITY } from '../core/queue';
 import { openContainer, settle, timeout } from './dom';
-import { dataviewApi, dataviewSession } from './internals';
+import { dataviewApi, dataviewSession, isDataviewLoaded } from './internals';
 import { runBlock, type RenderHost } from './runner';
 
 /** Wait after the last change of a note before reading it again. */
@@ -94,7 +94,8 @@ export class Capture {
     const events = metadataCache as unknown as { on(name: string, callback: () => void): ReturnType<typeof metadataCache.on> };
     this.plugin.registerEvent(events.on('dataview:index-ready', () => this.indexReady()));
     // Without a complete index, the engine keeps the requests until there is one.
-    this.seenSession = dataviewSession(this.app);
+    // Without Dataview, what the cache holds may be old by the time it is enabled: that is a reload too.
+    this.seenSession = isDataviewLoaded(this.app) ? dataviewSession(this.app) : {};
     this.engine.sweep();
   }
 

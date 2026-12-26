@@ -41,11 +41,14 @@ const EMPTY_CALENDAR = 'Dataview: Query returned 0 results.';
 
 /** Dataview does not throw: it writes the error in what it renders. */
 function renderedError(container: HTMLElement): string | undefined {
-  const node = container.querySelector('.dataview-error');
+  const isEmptyCalendar = (found: Element): boolean => found.textContent?.trim() === EMPTY_CALENDAR;
+  const first = container.querySelector('.dataview-error');
+  // Another error may follow that of an empty calendar.
+  const node = first && isEmptyCalendar(first) ? Array.from(container.querySelectorAll('.dataview-error')).find((found) => !isEmptyCalendar(found)) : first;
+  if (first && !node) return undefined;
   // The box holds the "no results" messages: an empty result is a result.
   if (!node && container.querySelector('.dataview-error-box')) return undefined;
   const text = (node ?? container).textContent?.trim() ?? '';
-  if (text === EMPTY_CALENDAR) return undefined;
   if (!node && !/^(Dataview|Evaluation Error)/i.test(text)) return undefined;
   return text.replace(/\s+/g, ' ').slice(0, 160);
 }

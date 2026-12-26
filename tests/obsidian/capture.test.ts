@@ -10,7 +10,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function setup(settings: Settings = { ...DEFAULT_SETTINGS }) {
+async function setup(settings: Settings = { ...DEFAULT_SETTINGS }, installed = true) {
   vi.useFakeTimers();
   vi.stubGlobal('window', globalThis);
   vi.stubGlobal('activeDocument', { visibilityState: 'visible' });
@@ -22,7 +22,7 @@ async function setup(settings: Settings = { ...DEFAULT_SETTINGS }) {
   const getFirstLinkpathDest = vi.fn<(linkpath: string, source: string) => unknown>(() => null);
   const dataview = { api: { execute: vi.fn(), executeJs: vi.fn() }, index: { initialized: false } };
   const app = {
-    plugins: { plugins: { dataview } },
+    plugins: { plugins: (installed ? { dataview } : {}) as { dataview?: typeof dataview } },
     vault: { adapter: { exists: async () => false, write }, getMarkdownFiles: () => [], getAbstractFileByPath: () => note, cachedRead, on },
     workspace: { onLayoutReady: (ready: () => void) => ready(), on },
     metadataCache: { on, getFirstLinkpathDest },
@@ -30,7 +30,11 @@ async function setup(settings: Settings = { ...DEFAULT_SETTINGS }) {
   const plugin = { manifest: { dir: 'p' }, registerEvent: () => undefined, registerDomEvent: () => undefined };
   const capture = new Capture(app as unknown as App, plugin as unknown as Plugin, () => settings);
   await capture.load();
-  return { capture, note, write, cachedRead, handlers, dataview, getFirstLinkpathDest };
+  const enableDataview = () => {
+    dataview.index.initialized = true;
+    app.plugins.plugins.dataview = dataview;
+  };
+  return { capture, note, write, cachedRead, handlers, dataview, getFirstLinkpathDest, enableDataview };
 }
 
 describe('Capture', () => {
@@ -115,5 +119,15 @@ describe('Capture', () => {
       ['v.js', 'notes/a.md'],
       ['v/view.js', 'notes/a.md'],
     ]);
+  });
+
+  it('computes every note again when Dataview is enabled after the start', async () => {
+    const absent = await setup(undefined, false);
+    const sweep = vi.spyOn(absent.capture.engine, 'sweep');
+    absent.enableDataview();
+
+    absent.handlers.get('dataview:index-ready')?.();
+
+    expect(sweep).toHaveBeenLastCalledWith({ force: true });
   });
 });
