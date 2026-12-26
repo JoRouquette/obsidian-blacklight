@@ -1,3 +1,9 @@
+## [1.0.1](https://github.com/JoRouquette/obsidian-blacklight/compare/1.0.0...1.0.1) (2026-12-26)
+
+### Bug Fixes
+
+* update the plugin description ([9aa93a6](https://github.com/JoRouquette/obsidian-blacklight/commit/9aa93a65ac3b910caf439f2fb0f54ada68760802))
+
 ## 1.0.0 (2026-12-26)
 
 ### Features
