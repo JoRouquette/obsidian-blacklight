@@ -30,3 +30,11 @@ export class Component {
 }
 
 export class TFile {}
+
+export class Notice {
+  static shown: string[] = [];
+
+  constructor(message: string) {
+    Notice.shown.push(message);
+  }
+}

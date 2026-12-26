@@ -5,6 +5,7 @@ import { PRIORITY } from '../../src/core/queue';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 import type BlacklightPlugin from '../../src/main';
 import { BlacklightSettingTab, registerCommands } from '../../src/ui/settings-tab';
+import { Notice } from '../stubs/obsidian';
 
 type Row = { name?: string; items?: Row[]; render?: (setting: Setting) => void | (() => void) };
 
@@ -174,6 +175,16 @@ describe('commands', () => {
     active.file = { path: 'a.md', extension: 'md' };
     plugin.capture = undefined;
     expect(run(commands, 'recompute-active-note', true)).toBe(false);
+  });
+
+  it('says that the current note is excluded instead of recomputing it', () => {
+    const { commands, request, plugin } = setup();
+    plugin.settings.excluded = ['A.md'];
+
+    run(commands, 'recompute-active-note', false);
+
+    expect(request).not.toHaveBeenCalled();
+    expect(Notice.shown.at(-1)).toContain('excluded');
   });
 
   it('recomputes every note', () => {

@@ -6,7 +6,7 @@ import { parseCache, serializeCache, type NoteCache } from '../core/cache';
 import { DEFAULT_SETTINGS, isExcluded, type Settings } from '../core/settings';
 import { PRIORITY } from '../core/queue';
 import { openContainer, settle, timeout } from './dom';
-import { dataviewApi, isDataviewReady } from './internals';
+import { dataviewApi, dataviewSession, isDataviewLoaded } from './internals';
 import { runBlock, type RenderHost } from './runner';
 
 /** Wait after the last change of a note before reading it again. */
@@ -29,6 +29,8 @@ export class Capture {
   private stopped = false;
   /** Exclusions the notes were last swept with. */
   private sweptExclusions = '';
+  /** The last complete index of Dataview seen. */
+  private seenSession?: object;
 
   constructor(
     private readonly app: App,
@@ -85,22 +87,24 @@ export class Capture {
     );
     this.plugin.registerEvent(vault.on('create', (file) => this.fileChanged(file.path)));
     this.plugin.registerEvent(vault.on('modify', (file) => this.fileChanged(file.path)));
-    this.plugin.registerEvent(vault.on('delete', (file) => this.engine.remove(file.path)));
-    this.plugin.registerEvent(vault.on('rename', (file, from) => this.engine.rename(from, file.path)));
+    this.plugin.registerEvent(vault.on('delete', (file) => this.fileDeleted(file.path)));
+    this.plugin.registerEvent(vault.on('rename', (file, from) => this.fileRenamed(from, file.path)));
 
-    if (isDataviewReady(this.app)) this.engine.sweep();
-    else {
-      // A block run on a partial index would return a partial list: requests wait.
-      this.engine.pause();
-      // Dataview announces the end of its indexing on the metadata cache.
-      const events = metadataCache as unknown as { on(name: string, callback: () => void): ReturnType<typeof metadataCache.on> };
-      this.plugin.registerEvent(
-        events.on('dataview:index-ready', () => {
-          this.engine.resume();
-          this.engine.sweep();
-        }),
-      );
-    }
+    // Dataview announces the end of each of its indexings on the metadata cache.
+    const events = metadataCache as unknown as { on(name: string, callback: () => void): ReturnType<typeof metadataCache.on> };
+    this.plugin.registerEvent(events.on('dataview:index-ready', () => this.indexReady()));
+    // Without a complete index, the engine keeps the requests until there is one.
+    // Without Dataview, what the cache holds may be old by the time it is enabled: that is a reload too.
+    this.seenSession = isDataviewLoaded(this.app) ? dataviewSession(this.app) : {};
+    this.engine.sweep();
+  }
+
+  private indexReady(): void {
+    const session = dataviewSession(this.app);
+    // Reloaded: what the former index answered may not hold any more.
+    const reloaded = this.seenSession !== undefined && this.seenSession !== session;
+    this.seenSession = session;
+    this.engine.sweep(reloaded ? { force: true } : {});
   }
 
   private fileChanged(path: string): void {
@@ -117,6 +121,18 @@ export class Capture {
         this.engine.request(path, PRIORITY.modified);
       }, MODIFY_DELAY_MS),
     );
+  }
+
+  private fileDeleted(path: string): void {
+    this.engine.remove(path);
+    if (path.endsWith('.js')) this.engine.viewChanged(path);
+  }
+
+  private fileRenamed(from: string, to: string): void {
+    this.engine.rename(from, to);
+    for (const path of [from, to]) {
+      if (path.endsWith('.js')) this.engine.viewChanged(path);
+    }
   }
 
   private changed(path: string): void {
@@ -186,16 +202,18 @@ export class Capture {
         const found = file(path);
         return found ? app.vault.cachedRead(found) : '';
       },
-      // `dv.view("x")` loads x.js or x/view.js.
-      readView: async (view) => {
-        for (const path of [`${view}/view.js`, `${view}.js`]) {
-          if (await app.vault.adapter.exists(path)) return app.vault.adapter.read(path);
+      // As Dataview does it: x.js then x/view.js, each resolved like a link from the note.
+      readView: async (view, notePath) => {
+        for (const linkpath of [`${view}.js`, `${view}/view.js`]) {
+          const script = app.metadataCache.getFirstLinkpathDest(linkpath, notePath);
+          if (script) return app.vault.cachedRead(script);
         }
         return undefined;
       },
       run: (block, notePath) => runBlock(host, block, notePath),
       now: () => Date.now(),
       isVisible: () => activeDocument.visibilityState === 'visible',
+      session: () => dataviewSession(app),
       lastEdit: () => this.lastEdit,
       isExcluded: (path) => isExcluded(path, this.settings().excluded),
       later: (ms, task) => {

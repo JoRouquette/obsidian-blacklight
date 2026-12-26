@@ -26,6 +26,16 @@ export function isDataviewReady(app: App): boolean {
   return dataviewApi(app) !== undefined && dataviewPlugin(app)?.index?.initialized !== false;
 }
 
+/** False when Dataview is not enabled, as opposed to still indexing. */
+export function isDataviewLoaded(app: App): boolean {
+  return dataviewPlugin(app) !== undefined;
+}
+
+/** The index Dataview answers from, once complete. Each load of Dataview makes a new one. */
+export function dataviewSession(app: App): object | undefined {
+  return isDataviewReady(app) ? (dataviewPlugin(app)?.index ?? dataviewApi(app)) : undefined;
+}
+
 const shields = new WeakSet<object>();
 
 /**

@@ -4,7 +4,7 @@ import { classify } from '../../src/core/classify';
 
 const block = (code: string, view?: { kind: 'literal'; path: string } | { kind: 'dynamic' }) => ({
   code,
-  ...(view ? { view } : {}),
+  ...(view ? { views: [view] } : {}),
 });
 
 describe('classify', () => {
@@ -41,5 +41,9 @@ describe('classify', () => {
 
   it('is external when the view cannot be known before running', () => {
     expect(classify(block('await dv.view(x)', { kind: 'dynamic' }))).toBe('external');
+  });
+
+  it('is external when any of the views cannot be known before running', () => {
+    expect(classify({ code: '', views: [{ kind: 'literal', path: 'v' }, { kind: 'dynamic' }] })).toBe('external');
   });
 });

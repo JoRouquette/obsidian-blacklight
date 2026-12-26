@@ -8,7 +8,7 @@ import { PRIORITY } from '../../src/core/queue';
 const fence = (code: string, language = 'dataview') => `\`\`\`${language}\n${code}\n\`\`\``;
 
 function setup(files: Record<string, string>, concurrency = 2) {
-  const state = { now: 1_000_000, visible: true, lastEdit: 0, mtime: new Map<string, number>(), excluded: '' };
+  const state = { now: 1_000_000, visible: true, lastEdit: 0, mtime: new Map<string, number>(), excluded: '', session: {} as object | undefined };
   const timers: (() => void)[] = [];
   const runs: string[] = [];
   const changes: string[] = [];
@@ -19,7 +19,10 @@ function setup(files: Record<string, string>, concurrency = 2) {
   };
   const run = vi.fn<CapturePorts['run']>(async (block, path) => {
     runs.push(path);
-    return render(block.view ? (files['v.js'] ?? '') : block.code);
+    if (!block.views) return render(block.code);
+    const scripts: (string | undefined)[] = block.views.map((view) => (view.kind === 'literal' ? files[`${view.path}.js`] : ''));
+    if (scripts.includes(undefined)) throw new Error('Dataview: custom view not found');
+    return render(scripts.join(' '));
   });
   const ports: CapturePorts = {
     notes: () => Object.keys(files).filter((path) => path.endsWith('.md')).map((path) => ({ path, mtime: state.mtime.get(path) ?? 1 })),
@@ -36,6 +39,7 @@ function setup(files: Record<string, string>, concurrency = 2) {
       return () => undefined;
     },
     log: () => undefined,
+    session: () => state.session,
   };
   const cache = new Map<string, NoteCache>();
   const engine = new CaptureEngine(ports, cache, (path) => changes.push(path), concurrency);
@@ -235,5 +239,97 @@ describe('CaptureEngine', () => {
     engine.rename('t.md', 'u.md');
     await engine.idle();
     expect(links('b.md')).toEqual(['u.md']);
+  });
+
+  it('takes no job while Dataview is not ready, and resumes by itself', async () => {
+    const { engine, state, timers, runs, links } = setup({ 'a.md': fence('LINK x.md') });
+    state.session = undefined;
+
+    engine.sweep();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runs).toEqual([]);
+    state.session = {};
+    timers.shift()?.();
+    await engine.idle();
+
+    expect(links('a.md')).toEqual(['x.md']);
+  });
+
+  it('runs a note again when Dataview was reloaded while it ran', async () => {
+    const { engine, run, state, links } = setup({ 'a.md': fence('LINK x.md') });
+    run.mockImplementationOnce(async () => {
+      state.session = {};
+      return { resolved: ['partial.md'], unresolved: [] };
+    });
+
+    engine.sweep();
+    await engine.idle();
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(links('a.md')).toEqual(['x.md']);
+  });
+
+  it('keeps nothing from a run cut by Dataview being disabled', async () => {
+    const { engine, run, state, cache } = setup({ 'a.md': fence('LINK x.md') });
+    run.mockImplementationOnce(async () => {
+      state.session = undefined;
+      throw new Error('Dataview is not available');
+    });
+
+    engine.sweep();
+    await vi.waitFor(() => expect(engine.pendingCount).toBe(1));
+
+    expect(cache.has('a.md')).toBe(false);
+  });
+
+  it('follows every view a block calls', async () => {
+    const code = 'await dv.view("v")\nawait dv.view("w")';
+    const { engine, files, links } = setup({ 'a.md': fence(code, 'dataviewjs'), 'v.js': 'LINK x.md', 'w.js': 'LINK y.md' });
+    engine.sweep();
+    await engine.idle();
+
+    files['w.js'] = 'LINK z.md';
+    engine.viewChanged('w.js');
+    await engine.idle();
+
+    expect(links('a.md')).toEqual(['x.md', 'z.md']);
+  });
+
+  // Dataview resolves a view like a link: the file may sit deeper, with another case.
+  it.each(['scripts/V.js', 'scripts/v/view.js'])('knows that %s may be the view a block calls', async (file) => {
+    const { engine, files, links } = setup({ 'a.md': fence('await dv.view("v")', 'dataviewjs'), 'v.js': 'LINK x.md' });
+    engine.sweep();
+    await engine.idle();
+
+    files['v.js'] = 'LINK y.md';
+    engine.viewChanged(file);
+    await engine.idle();
+
+    expect(links('a.md')).toEqual(['y.md']);
+  });
+
+  it('keeps one entry for each of two identical blocks of a note', async () => {
+    const { engine, cache, runs } = setup({ 'a.md': `${fence('LINK x.md')}\n\n${fence('LINK x.md')}` });
+
+    engine.sweep();
+    await engine.idle();
+    engine.request('a.md', PRIORITY.open);
+    await engine.idle();
+
+    expect(Object.values(cache.get('a.md')?.blocks ?? {}).map((block) => block.span?.start.line)).toEqual([0, 4]);
+    expect(runs).toHaveLength(2);
+  });
+
+  it('runs no further block of a note excluded while it was running', async () => {
+    const { engine, run, state } = setup({ 'private/a.md': `${fence('LINK x.md')}\n${fence('LINK y.md')}` });
+    run.mockImplementationOnce(async () => {
+      state.excluded = 'private/';
+      return { resolved: ['x.md'], unresolved: [] };
+    });
+
+    engine.sweep();
+    await engine.idle();
+
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

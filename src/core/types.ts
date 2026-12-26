@@ -18,5 +18,6 @@ export type ViewCall = { kind: 'literal'; path: string } | { kind: 'dynamic' };
 export interface Block extends Span {
   language: BlockLanguage;
   code: string;
-  view?: ViewCall;
+  /** The `dv.view` calls of the block, in order. */
+  views?: ViewCall[];
 }

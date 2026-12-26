@@ -53,4 +53,24 @@ describe('Injection', () => {
 
     expect(told).toHaveBeenCalledWith(['a.md']);
   });
+
+  // A query run on the new index must not read the captured links back.
+  it('shields Dataview as soon as it says its index is ready', () => {
+    const handlers = new Map<string, () => void>();
+    const real = { resolvedLinks: {} };
+    const index = { metadataCache: real as object };
+    const on = (name: string, handler: () => void) => void handlers.set(name, handler);
+    const app = {
+      plugins: { plugins: { dataview: { index } } },
+      metadataCache: { on, trigger: () => undefined, resolvedLinks: {}, unresolvedLinks: {} },
+      workspace: { onLayoutReady: () => undefined },
+    };
+    const capture = { onChange: () => undefined, engine: { cache: new Map() } };
+    const injection = new Injection(app as unknown as App, { registerEvent: () => undefined } as unknown as Plugin, capture as unknown as Capture);
+
+    injection.load();
+    handlers.get('dataview:index-ready')?.();
+
+    expect(index.metadataCache).not.toBe(real);
+  });
 });

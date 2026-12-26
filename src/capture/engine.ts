@@ -13,6 +13,13 @@ export interface Demand {
   maxAge?: number;
 }
 
+/** True when `file` may be the script `dv.view(view)` runs: Dataview resolves it like a link. */
+function isScriptOf(file: string, view: string): boolean {
+  const name = view.replace(/^(?:\.{0,2}\/)+/, '').toLowerCase();
+  const path = `/${file.toLowerCase()}`;
+  return path.endsWith(`/${name}.js`) || path.endsWith(`/${name}/view.js`);
+}
+
 /** Runs the Dataview blocks of the notes and keeps what they link to. */
 export class CaptureEngine {
   private queue = new JobQueue();
@@ -55,7 +62,7 @@ export class CaptureEngine {
   /** A script changed: the notes that call it have to run again. */
   viewChanged(file: string): void {
     for (const [path, note] of this.cache) {
-      const calls = note.views?.some((view) => file === `${view}.js` || file === `${view}/view.js`);
+      const calls = note.views?.some((view) => isScriptOf(file, view));
       if (calls || note.dynamicViews) this.request(path, PRIORITY.modified, note.dynamicViews ? { force: true } : {});
     }
   }
@@ -104,7 +111,8 @@ export class CaptureEngine {
   }
 
   pump(): void {
-    while (!this.paused && this.active < this.concurrency) {
+    // A block run on a partial index returns a partial list, and Dataview does not say so.
+    while (!this.paused && this.ports.session() !== undefined && this.active < this.concurrency) {
       const job = this.queue.take({
         now: this.ports.now(),
         lastEdit: this.ports.lastEdit(),
@@ -169,6 +177,7 @@ export class CaptureEngine {
       this.forget(job.path);
       return;
     }
+    const session = this.ports.session();
     const blocks = extractBlocks(await this.ports.read(job.path));
     if (blocks.length === 0) {
       this.forget(job.path);
@@ -181,15 +190,27 @@ export class CaptureEngine {
     let interrupted = false;
 
     for (const block of blocks) {
-      const viewPath = block.view?.kind === 'literal' ? block.view.path : undefined;
-      if (viewPath !== undefined) views.add(viewPath);
-      if (block.view?.kind === 'dynamic') next.dynamicViews = true;
+      if (this.stopped || this.ports.session() !== session || this.ports.isExcluded(job.path)) break;
+      const codes: string[] = [];
+      for (const view of block.views ?? []) {
+        if (view.kind === 'dynamic') {
+          next.dynamicViews = true;
+          continue;
+        }
+        views.add(view.path);
+        // A missing script is left to Dataview, which reports it if the block gets to the call.
+        const code = await this.ports.readView(view.path, job.path);
+        if (code !== undefined) codes.push(code);
+      }
 
-      const viewCode = viewPath === undefined ? undefined : await this.ports.readView(viewPath);
+      const viewCode = codes.length > 0 ? codes.join('\n') : undefined;
       const kind = classify(block, viewCode);
       const key = cacheKey({ block, kind, notePath: job.path, ...(viewCode === undefined ? {} : { viewCode }) });
+      // Identical blocks of a note each keep their entry.
+      let slot = key;
+      for (let copy = 2; slot in next.blocks; copy++) slot = `${key}#${copy}`;
       // A new key means the block or its view changed: the old links stand until the new run succeeds.
-      const stored = previous?.blocks[key];
+      const stored = previous?.blocks[slot];
       const stale = isStale({
         ...(stored ? { result: stored } : {}),
         now: this.ports.now(),
@@ -204,7 +225,6 @@ export class CaptureEngine {
         const last = stored ?? Object.values(previous?.blocks ?? {}).find((entry) => entry.block === id);
         const outcome = { key, block: id, kind, ...(last ? { previous: last } : {}) };
         try {
-          if (viewPath !== undefined && viewCode === undefined) throw new Error(`view not found: ${viewPath}`);
           let links = await this.ports.run(block, job.path);
           // Known links are dropped only after a second pass that renders nothing either.
           if (links.empty && last && last.resolved.length + last.unresolved.length > 0) links = await this.ports.run(block, job.path);
@@ -219,12 +239,13 @@ export class CaptureEngine {
           }
         }
       }
-      if (result) next.blocks[key] = { ...result, span: { start: block.start, end: block.end } };
+      if (result) next.blocks[slot] = { ...result, span: { start: block.start, end: block.end } };
     }
 
     // The job may have been made obsolete while it ran.
     if (this.stopped || !this.ports.note(job.path) || this.ports.isExcluded(job.path)) return;
-    if (interrupted) {
+    // Nothing made while Dataview was reloaded or disabled can be trusted.
+    if (interrupted || this.ports.session() !== session) {
       this.queue.push(job);
       return;
     }

@@ -32,6 +32,11 @@ export class Injection {
 
   load(): void {
     this.capture.onChange((path) => this.touch(path));
+    // A new index of Dataview must be shielded before anything is run on it.
+    const events = this.app.metadataCache as unknown as {
+      on(name: string, callback: () => void): ReturnType<App['metadataCache']['on']>;
+    };
+    this.plugin.registerEvent(events.on('dataview:index-ready', () => this.shield()));
     // Obsidian rebuilds the links of a note when it changes, which drops the additions.
     this.plugin.registerEvent(this.app.metadataCache.on('resolve', (file) => this.touch(file.path)));
     this.plugin.registerEvent(this.app.metadataCache.on('resolved', () => this.schedule()));
@@ -57,6 +62,12 @@ export class Injection {
     this.timer = window.setTimeout(() => this.apply(), Math.max(0, Math.min(APPLY_DELAY_MS, left)));
   }
 
+  /** Called before the first addition, and again when Dataview was reloaded. */
+  private shield(): void {
+    const undo = shieldDataview(this.app, () => this.injector.nativeLinks(this.app.metadataCache));
+    if (undo) this.unshield.push(undo);
+  }
+
   private touch(path: string): void {
     this.touched.add(path);
     this.schedule();
@@ -64,9 +75,7 @@ export class Injection {
 
   private apply(): void {
     this.waitingSince = 0;
-    // Before the first addition, and again if Dataview was reloaded.
-    const undo = shieldDataview(this.app, () => this.injector.nativeLinks(this.app.metadataCache));
-    if (undo) this.unshield.push(undo);
+    this.shield();
     const context: InventoryContext = {
       exists: (path) => this.app.vault.getAbstractFileByPath(path) !== null,
       resolve: (linkpath, source) => this.app.metadataCache.getFirstLinkpathDest(linkpath, source)?.path ?? null,
