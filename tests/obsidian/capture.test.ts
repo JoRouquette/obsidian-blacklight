@@ -17,19 +17,20 @@ async function setup(settings: Settings = { ...DEFAULT_SETTINGS }) {
   const note = Object.assign(new TFile(), { path: 'a.md', extension: 'md', stat: { mtime: 1 } });
   const write = vi.fn(async () => undefined);
   const cachedRead = vi.fn(async () => '');
-  const handlers = new Map<string, (arg?: unknown) => void>();
-  const on = (name: string, handler: (arg?: unknown) => void) => void handlers.set(name, handler);
+  const handlers = new Map<string, (...args: unknown[]) => void>();
+  const on = (name: string, handler: (...args: unknown[]) => void) => void handlers.set(name, handler);
+  const getFirstLinkpathDest = vi.fn<(linkpath: string, source: string) => unknown>(() => null);
   const dataview = { api: { execute: vi.fn(), executeJs: vi.fn() }, index: { initialized: false } };
   const app = {
     plugins: { plugins: { dataview } },
     vault: { adapter: { exists: async () => false, write }, getMarkdownFiles: () => [], getAbstractFileByPath: () => note, cachedRead, on },
     workspace: { onLayoutReady: (ready: () => void) => ready(), on },
-    metadataCache: { on },
+    metadataCache: { on, getFirstLinkpathDest },
   };
   const plugin = { manifest: { dir: 'p' }, registerEvent: () => undefined, registerDomEvent: () => undefined };
   const capture = new Capture(app as unknown as App, plugin as unknown as Plugin, () => settings);
   await capture.load();
-  return { capture, note, write, cachedRead, handlers, dataview };
+  return { capture, note, write, cachedRead, handlers, dataview, getFirstLinkpathDest };
 }
 
 describe('Capture', () => {
@@ -90,5 +91,29 @@ describe('Capture', () => {
     handlers.get('dataview:index-ready')?.();
 
     expect(sweep).toHaveBeenLastCalledWith({ force: true });
+  });
+
+  it('tells the engine about a script deleted or renamed', async () => {
+    const { capture, handlers } = await setup();
+    const viewChanged = vi.spyOn(capture.engine, 'viewChanged');
+
+    handlers.get('delete')?.({ path: 'v.js' });
+    handlers.get('rename')?.({ path: 'b.js' }, 'a.js');
+
+    expect(viewChanged.mock.calls).toEqual([['v.js'], ['a.js'], ['b.js']]);
+  });
+
+  it('finds the script of a view the way Dataview does', async () => {
+    const { capture, getFirstLinkpathDest, cachedRead } = await setup();
+    const script = Object.assign(new TFile(), { path: 'deep/v/view.js' });
+    getFirstLinkpathDest.mockImplementation((linkpath) => (linkpath === 'v/view.js' ? script : null));
+    cachedRead.mockResolvedValue('code');
+    const { readView } = (capture as unknown as { ports(): { readView: (view: string, note: string) => Promise<string | undefined> } }).ports();
+
+    await expect(readView('v', 'notes/a.md')).resolves.toBe('code');
+    expect(getFirstLinkpathDest.mock.calls).toEqual([
+      ['v.js', 'notes/a.md'],
+      ['v/view.js', 'notes/a.md'],
+    ]);
   });
 });

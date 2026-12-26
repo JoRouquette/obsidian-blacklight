@@ -42,4 +42,11 @@ describe('isExcluded', () => {
     expect(isExcluded('Notes/Index 2.md', excluded)).toBe(false);
     expect(isExcluded('a.md', [])).toBe(false);
   });
+
+  // The file systems of Windows and macOS do not tell the cases apart, and neither does a user typing a path.
+  it('ignores the case', () => {
+    expect(isExcluded('daily/a.md', excluded)).toBe(true);
+    expect(isExcluded('Notes/index.md', excluded)).toBe(true);
+    expect(isExcluded('home.md', excluded)).toBe(true);
+  });
 });

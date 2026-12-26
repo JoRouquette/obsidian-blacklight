@@ -25,8 +25,8 @@ export interface CapturePorts {
   notes(): NoteInfo[];
   note(path: string): NoteInfo | undefined;
   read(path: string): Promise<string>;
-  /** Source of a `dv.view` script, or undefined when there is none. */
-  readView(view: string): Promise<string | undefined>;
+  /** Source of the script `dv.view` would run from this note, or undefined when there is none. */
+  readView(view: string, notePath: string): Promise<string | undefined>;
   run(block: Block, notePath: string): Promise<RenderedLinks>;
   now(): number;
   isVisible(): boolean;

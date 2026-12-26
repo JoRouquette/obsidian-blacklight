@@ -60,12 +60,18 @@ describe('extractBlocks', () => {
   it('reports the literal path of a view', () => {
     const text = lines('```dataviewjs', 'await dv.view("views/list", {a: 1})', '```');
 
-    expect(extractBlocks(text)[0]?.view).toEqual({ kind: 'literal', path: 'views/list' });
+    expect(extractBlocks(text)[0]?.views).toEqual([{ kind: 'literal', path: 'views/list' }]);
   });
 
   it('reports a computed view path as dynamic', () => {
     const text = lines('```dataviewjs', 'await dv.view(base + "/list")', '```');
 
-    expect(extractBlocks(text)[0]?.view).toEqual({ kind: 'dynamic' });
+    expect(extractBlocks(text)[0]?.views).toEqual([{ kind: 'dynamic' }]);
+  });
+
+  it('reports every view a block calls, in order', () => {
+    const text = lines('```dataviewjs', 'await dv.view("a")', 'await dv.view(x)', "await dv.view('b/c', 1)", '```');
+
+    expect(extractBlocks(text)[0]?.views).toEqual([{ kind: 'literal', path: 'a' }, { kind: 'dynamic' }, { kind: 'literal', path: 'b/c' }]);
   });
 });

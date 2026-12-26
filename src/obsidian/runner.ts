@@ -36,12 +36,16 @@ function collectLinks(container: HTMLElement, notePath: string, host: RenderHost
   return { resolved: [...resolved], unresolved: [...unresolved] };
 }
 
+/** What a calendar with no date to show writes as an error. */
+const EMPTY_CALENDAR = 'Dataview: Query returned 0 results.';
+
 /** Dataview does not throw: it writes the error in what it renders. */
 function renderedError(container: HTMLElement): string | undefined {
   const node = container.querySelector('.dataview-error');
   // The box holds the "no results" messages: an empty result is a result.
   if (!node && container.querySelector('.dataview-error-box')) return undefined;
   const text = (node ?? container).textContent?.trim() ?? '';
+  if (text === EMPTY_CALENDAR) return undefined;
   if (!node && !/^(Dataview|Evaluation Error)/i.test(text)) return undefined;
   return text.replace(/\s+/g, ' ').slice(0, 160);
 }

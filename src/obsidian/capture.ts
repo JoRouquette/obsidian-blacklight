@@ -87,8 +87,8 @@ export class Capture {
     );
     this.plugin.registerEvent(vault.on('create', (file) => this.fileChanged(file.path)));
     this.plugin.registerEvent(vault.on('modify', (file) => this.fileChanged(file.path)));
-    this.plugin.registerEvent(vault.on('delete', (file) => this.engine.remove(file.path)));
-    this.plugin.registerEvent(vault.on('rename', (file, from) => this.engine.rename(from, file.path)));
+    this.plugin.registerEvent(vault.on('delete', (file) => this.fileDeleted(file.path)));
+    this.plugin.registerEvent(vault.on('rename', (file, from) => this.fileRenamed(from, file.path)));
 
     // Dataview announces the end of each of its indexings on the metadata cache.
     const events = metadataCache as unknown as { on(name: string, callback: () => void): ReturnType<typeof metadataCache.on> };
@@ -120,6 +120,18 @@ export class Capture {
         this.engine.request(path, PRIORITY.modified);
       }, MODIFY_DELAY_MS),
     );
+  }
+
+  private fileDeleted(path: string): void {
+    this.engine.remove(path);
+    if (path.endsWith('.js')) this.engine.viewChanged(path);
+  }
+
+  private fileRenamed(from: string, to: string): void {
+    this.engine.rename(from, to);
+    for (const path of [from, to]) {
+      if (path.endsWith('.js')) this.engine.viewChanged(path);
+    }
   }
 
   private changed(path: string): void {
@@ -189,10 +201,11 @@ export class Capture {
         const found = file(path);
         return found ? app.vault.cachedRead(found) : '';
       },
-      // `dv.view("x")` loads x.js or x/view.js.
-      readView: async (view) => {
-        for (const path of [`${view}/view.js`, `${view}.js`]) {
-          if (await app.vault.adapter.exists(path)) return app.vault.adapter.read(path);
+      // As Dataview does it: x.js then x/view.js, each resolved like a link from the note.
+      readView: async (view, notePath) => {
+        for (const linkpath of [`${view}.js`, `${view}/view.js`]) {
+          const script = app.metadataCache.getFirstLinkpathDest(linkpath, notePath);
+          if (script) return app.vault.cachedRead(script);
         }
         return undefined;
       },

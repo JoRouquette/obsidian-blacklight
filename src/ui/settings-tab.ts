@@ -1,8 +1,8 @@
-import { PluginSettingTab, type Setting, type SettingDefinitionItem } from 'obsidian';
+import { Notice, PluginSettingTab, type Setting, type SettingDefinitionItem } from 'obsidian';
 
 import { cacheSummary, type NoteCache } from '../core/cache';
 import { PRIORITY } from '../core/queue';
-import { MAX_CONCURRENCY, parseExclusions, type Settings } from '../core/settings';
+import { isExcluded, MAX_CONCURRENCY, parseExclusions, type Settings } from '../core/settings';
 import type BlacklightPlugin from '../main';
 
 /** How many blocks in error the tab lists. */
@@ -25,7 +25,9 @@ export function registerCommands(plugin: BlacklightPlugin): void {
     checkCallback: (checking) => {
       const file = plugin.app.workspace.getActiveFile();
       if (file?.extension !== 'md' || !plugin.capture) return false;
-      if (!checking) plugin.capture.engine.request(file.path, PRIORITY.open, { force: true });
+      if (checking) return true;
+      if (isExcluded(file.path, plugin.settings.excluded)) new Notice('Blacklight: this note is excluded in the settings.');
+      else plugin.capture.engine.request(file.path, PRIORITY.open, { force: true });
       return true;
     },
   });

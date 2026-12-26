@@ -2,7 +2,7 @@ import type { Block, BlockLanguage, ViewCall } from './types';
 
 const QUOTE = /^(?:[ \t]*>)+[ \t]?/;
 const OPENING = /^([ \t]*)(`{3,}|~{3,})[ \t]*(\S*)/;
-const VIEW_CALL = /\bdv\.view\(\s*(?:(["'`])((?:(?!\1)[^$\\\n])+)\1\s*[,)])?/;
+const VIEW_CALL = /\bdv\.view\(\s*(?:(["'`])((?:(?!\1)[^$\\\n])+)\1\s*[,)])?/g;
 
 interface Line {
   text: string;
@@ -39,11 +39,11 @@ function closes(fence: OpenFence, body: string): boolean {
   return trimmed.length >= fence.marker.length && trimmed === fence.marker.charAt(0).repeat(trimmed.length);
 }
 
-function findViewCall(code: string): ViewCall | undefined {
-  const match = VIEW_CALL.exec(code);
-  if (!match) return undefined;
-  const path = match[2];
-  return path === undefined ? { kind: 'dynamic' } : { kind: 'literal', path };
+function findViewCalls(code: string): ViewCall[] {
+  return Array.from(code.matchAll(VIEW_CALL), (match): ViewCall => {
+    const path = match[2];
+    return path === undefined ? { kind: 'dynamic' } : { kind: 'literal', path };
+  });
 }
 
 function isDataview(language: string): language is BlockLanguage {
@@ -53,13 +53,13 @@ function isDataview(language: string): language is BlockLanguage {
 function toBlock(fence: OpenFence, last: Line): Block | undefined {
   if (!isDataview(fence.language)) return undefined;
   const code = fence.code.join('\n');
-  const view = fence.language === 'dataviewjs' ? findViewCall(code) : undefined;
+  const views = fence.language === 'dataviewjs' ? findViewCalls(code) : [];
   return {
     language: fence.language,
     code,
     start: { line: fence.first.number, col: 0, offset: fence.first.start },
     end: { line: last.number, col: last.text.length, offset: last.start + last.text.length },
-    ...(view ? { view } : {}),
+    ...(views.length > 0 ? { views } : {}),
   };
 }
 

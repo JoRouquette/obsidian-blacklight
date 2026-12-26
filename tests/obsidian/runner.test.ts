@@ -82,4 +82,14 @@ describe('runBlock', () => {
 
     await expect(runBlock(host, block, 'a.md')).rejects.toThrow(HiddenWindowError);
   });
+
+  // A calendar without a date to show writes this as an error.
+  it('takes an empty calendar for a result, not for an error', async () => {
+    const { host } = setup();
+    const container = host.open().container;
+    const node = { textContent: 'Dataview: Query returned 0 results.' };
+    container.querySelector = ((selector: string) => (selector === '.dataview-error' ? node : null));
+
+    await expect(runBlock(host, block, 'a.md')).resolves.toEqual({ resolved: [], unresolved: [] });
+  });
 });

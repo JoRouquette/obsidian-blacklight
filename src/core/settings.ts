@@ -36,5 +36,9 @@ export function parseExclusions(text: string): string[] {
 }
 
 export function isExcluded(path: string, excluded: readonly string[]): boolean {
-  return excluded.some((entry) => path === entry || path === `${entry}.md` || path.startsWith(`${entry}/`));
+  const note = path.toLowerCase();
+  return excluded.some((entry) => {
+    const rule = entry.toLowerCase();
+    return note === rule || note === `${rule}.md` || note.startsWith(`${rule}/`);
+  });
 }
