@@ -1,8 +1,11 @@
 name: Release
 
-# Run by hand, on main only: a merge publishes nothing.
-# semantic-release computes the version from the conventional commits.
+# Runs on every push to main; semantic-release computes the version from the conventional commits.
+# The first version (1.0.0) is started by hand: until a version tag exists, a push publishes nothing.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -45,13 +48,27 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Wait for the first version to be started by hand
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "push" ] && [ -z "$(git tag --merged HEAD --list '[0-9]*.[0-9]*.[0-9]*')" ]; then
+            echo "::warning::No version tag yet: run this workflow by hand to publish 1.0.0."
+          else
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.gate.outputs.open == 'true'
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.gate.outputs.open == 'true'
         with:
           node-version: 22.x
       # No install scripts: this job can write to the repository.
       - run: pnpm install --frozen-lockfile --ignore-scripts
+        if: steps.gate.outputs.open == 'true'
       - name: semantic-release
+        if: steps.gate.outputs.open == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm exec semantic-release
